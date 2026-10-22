@@ -40,7 +40,7 @@ public class PengirimanController {
         return BaseResponseDTO.of(200, "Success", service.update(r.toMap()));
     }
 
-    @DeleteMapping("/api/pengiriman/{id}/batalkan")
+    @DeleteMapping("/{id}/batalkan")
     public BaseResponseDTO<?> cancel(@PathVariable String id) {
         return BaseResponseDTO.of(200, "Success", service.cancel(id));
     }
@@ -53,11 +53,6 @@ public class PengirimanController {
     @PutMapping("/gagal")
     public BaseResponseDTO<?> fail(@RequestBody TandaiGagalRequestDTO r) {
         return BaseResponseDTO.of(200, "Success", service.fail(r.toMap()));
-    }
-
-    @PostMapping("/{id}/generate-alokasi")
-    public BaseResponseDTO<?> generate(@PathVariable String id) {
-        return BaseResponseDTO.of(200, "Success", service.generate(id));
     }
 
     @GetMapping("/statistik")

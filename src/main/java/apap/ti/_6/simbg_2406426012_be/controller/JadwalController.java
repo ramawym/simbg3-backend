@@ -2,7 +2,9 @@ package apap.ti._6.simbg_2406426012_be.controller;
 
 import apap.ti._6.simbg_2406426012_be.dto.request.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
+import apap.ti._6.simbg_2406426012_be.dto.response.GenerateAlokasiResponseDTO;
 import apap.ti._6.simbg_2406426012_be.service.JadwalDistribusiService;
+import apap.ti._6.simbg_2406426012_be.service.PengirimanService;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 
@@ -10,9 +12,11 @@ import java.time.LocalDate;
 @RequestMapping({ "/api/jadwal", "/jadwal" })
 public class JadwalController {
     private final JadwalDistribusiService service;
+    private final PengirimanService pengirimanService;
 
-    public JadwalController(JadwalDistribusiService service) {
+    public JadwalController(JadwalDistribusiService service, PengirimanService pengirimanService) {
         this.service = service;
+        this.pengirimanService = pengirimanService;
     }
 
     @PostMapping("/create")
@@ -33,6 +37,11 @@ public class JadwalController {
     @PutMapping("/batalkan")
     public BaseResponseDTO<?> cancel(@RequestBody BatalkanJadwalRequestDTO request) {
         return BaseResponseDTO.of(200, "Success", service.cancel(request.toMap()));
+    }
+
+    @PostMapping("/{id}/generate-alokasi")
+    public BaseResponseDTO<?> generate(@PathVariable String id) {
+        return BaseResponseDTO.of(200, "Success", pengirimanService.generate(id));
     }
 
     @GetMapping("/{id}")
