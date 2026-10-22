@@ -43,7 +43,7 @@ public class SekolahServiceImpl implements SekolahService {
             throw new IllegalArgumentException("Kebutuhan porsi harus > 0 dan tidak melebihi kapasitas dapur");
         OffsetDateTime now = OffsetDateTime.now();
         return dto(sekolahRepo.save(new Sekolah(nextId(), d, n, str(r, "namaSekolah"), str(r, "jenjang"), str(r, "alamat"),
-                needs, str(r, "namaKontak"), str(r, "teleponKontak"), "AKTIF", now, now)));
+                        needs, str(r, "namaKontak"), str(r, "teleponKontak"), "AKTIF", now, now)));
     }
 
     public SekolahResponseDTO update(Map<String, Object> r) {
@@ -107,6 +107,8 @@ public class SekolahServiceImpl implements SekolahService {
 
     public SekolahResponseDTO deactivate(String id) {
         Sekolah s = getEntity(id);
+        if ("NONAKTIF".equalsIgnoreCase(s.getStatus()))
+            throw new IllegalStateException("Sekolah " + id + " sudah berstatus Nonaktif");
         if (pengirimanRepo.existsBySekolahIdAndStatusIn(id, List.of("DIJADWALKAN", "DALAM_PERJALANAN")))
             throw new IllegalStateException("Sekolah " + id
                     + " tidak dapat dinonaktifkan karena masih memiliki pengiriman Dijadwalkan atau Dalam Perjalanan");
@@ -124,7 +126,8 @@ public class SekolahServiceImpl implements SekolahService {
                 .sorted(Comparator.comparing((Pengiriman p) -> p.getJadwal().getTanggalDistribusi()).reversed())
                 .map(p -> new PengirimanRingkasResponseDTO(p.getId(), s.getId(), s.getNamaSekolah(),
                         p.getJadwal().getTanggalDistribusi(), p.getKebutuhanPorsi(), p.getJumlahPorsiDikirim(),
-                        p.getJumlahPorsiDiterima(), p.getStatus())).toList() : List.of();
+                        p.getJumlahPorsiDiterima(), p.getStatus()))
+                .toList() : List.of();
         return new SekolahResponseDTO(s.getId(), s.getDapur().getId(), s.getDapur().getNamaDapur(), s.getNpsn(),
                 s.getNamaSekolah(), s.getJenjang(), s.getAlamat(), s.getKebutuhanPorsiHarian(), s.getNamaKontak(),
                 s.getTeleponKontak(), s.getStatus(), s.getCreatedAt(), s.getUpdatedAt(), history);
