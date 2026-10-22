@@ -6,6 +6,7 @@ import java.time.*;
 
 @Entity
 @Data
+@Builder
 @NoArgsConstructor
 @AllArgsConstructor
 @Table(uniqueConstraints = @UniqueConstraint(columnNames = { "dapur_id", "tanggal_distribusi" }))
@@ -17,6 +18,7 @@ public class JadwalDistribusi {
     private Dapur dapur;
     private LocalDate tanggalDistribusi;
     private Integer totalPorsiTersedia;
+    @Builder.Default
     private Integer totalPorsiDialokasikan = 0;
     private String status;
     @Column(length = 1000)
