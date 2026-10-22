@@ -1,0 +1,48 @@
+package apap.ti._6.simbg_2406426012_be.controller;
+
+import apap.ti._6.simbg_2406426012_be.dto.request.*;
+import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
+import apap.ti._6.simbg_2406426012_be.service.JadwalDistribusiService;
+import org.springframework.web.bind.annotation.*;
+import java.time.LocalDate;
+
+@RestController
+@RequestMapping({ "/api/jadwal", "/jadwal" })
+public class JadwalController {
+    private final JadwalDistribusiService service;
+
+    public JadwalController(JadwalDistribusiService service) {
+        this.service = service;
+    }
+
+    @PostMapping("/create")
+    public BaseResponseDTO<?> create(@RequestBody CreateJadwalRequestDTO request) {
+        return BaseResponseDTO.of(201, "Success", service.create(request.toMap()));
+    }
+
+    @PutMapping("/update")
+    public BaseResponseDTO<?> update(@RequestBody UpdateJadwalRequestDTO request) {
+        return BaseResponseDTO.of(200, "Success", service.update(request.toMap()));
+    }
+
+    @PutMapping("/{id}/finalisasi")
+    public BaseResponseDTO<?> finalizePlan(@PathVariable String id) {
+        return BaseResponseDTO.of(200, "Success", service.finalizePlan(id));
+    }
+
+    @PutMapping("/batalkan")
+    public BaseResponseDTO<?> cancel(@RequestBody BatalkanJadwalRequestDTO request) {
+        return BaseResponseDTO.of(200, "Success", service.cancel(request.toMap()));
+    }
+
+    @GetMapping("/{id}")
+    public BaseResponseDTO<?> get(@PathVariable String id) {
+        return BaseResponseDTO.of(200, "Success", service.get(id));
+    }
+
+    @GetMapping
+    public BaseResponseDTO<?> list(@RequestParam(required = false) String status,
+            @RequestParam(required = false) LocalDate tanggal) {
+        return BaseResponseDTO.of(200, "Success", service.list(status, tanggal));
+    }
+}
