@@ -65,8 +65,10 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         JadwalDistribusi j = getEntity(required(r, "id"));
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal berstatus Draf yang dapat diubah");
-        int n = Integer.parseInt(required(r, "totalPorsiTersedia"));
-        if (n < j.getTotalPorsiDialokasikan())
+int n = Integer.parseInt(required(r, "totalPorsiTersedia"));
+if (n < 1)
+    throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
+if (n < j.getTotalPorsiDialokasikan())
             throw new IllegalArgumentException("Total porsi tersedia tidak dapat kurang dari porsi yang dialokasikan");
         if (n > j.getDapur().getKapasitasProduksiHarian())
             throw new IllegalArgumentException("Total porsi melebihi kapasitas produksi dapur");
