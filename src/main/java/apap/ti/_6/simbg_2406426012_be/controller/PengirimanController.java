@@ -56,7 +56,7 @@ public class PengirimanController {
     }
 
     @GetMapping("/statistik")
-    public BaseResponseDTO<?> stats(@RequestParam int tahun, @RequestParam(defaultValue = "BULANAN") String periode) {
-        return BaseResponseDTO.of(200, "Success", service.statistics(tahun, periode));
+    public BaseResponseDTO<?> stats(@RequestParam(defaultValue = "BULANAN") String period, @RequestParam int year) {
+        return BaseResponseDTO.of(200, "Success", service.statistics(period, year));
     }
 }

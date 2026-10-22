@@ -263,7 +263,7 @@ public class PengirimanServiceImpl implements PengirimanService {
         return new BerandaResponseDTO(jr.findByTanggalDistribusi(LocalDate.now()).size(),pr.countByStatus("DALAM_PERJALANAN"),current.isEmpty()?0.0:successes*100.0/current.size(),current.stream().filter(p->Set.of("KEDALUWARSA","GAGAL").contains(p.getStatus())).count(),current.stream().mapToLong(this::wasted).sum());
     }
 
-    public StatistikResponseDTO statistics(int year, String period) {
+    public StatistikResponseDTO statistics(String period, int year) {
         boolean quarter = "KUARTALAN".equalsIgnoreCase(period) || "QUARTERLY".equalsIgnoreCase(period);
         if (!quarter && !"BULANAN".equalsIgnoreCase(period) && !"MONTHLY".equalsIgnoreCase(period))
             throw new IllegalArgumentException("periode harus BULANAN atau KUARTALAN");
@@ -286,6 +286,6 @@ public class PengirimanServiceImpl implements PengirimanService {
                     selected.stream().filter(p -> "GAGAL".equals(p.getStatus())).count(),
                     selected.stream().mapToLong(this::wasted).sum()));
         }
-        return new StatistikResponseDTO(year, quarter ? "KUARTALAN" : "BULANAN", rows);
+        return new StatistikResponseDTO(quarter ? "KUARTALAN" : "BULANAN", year, rows);
     }
 }

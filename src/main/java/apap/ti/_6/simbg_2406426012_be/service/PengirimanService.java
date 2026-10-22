@@ -28,5 +28,5 @@ public interface PengirimanService {
 
     BerandaResponseDTO dashboard();
 
-    StatistikResponseDTO statistics(int year, String period);
+    StatistikResponseDTO statistics(String period, int year);
 }
