@@ -5,9 +5,9 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
 ## Teknologi
 
 - Java 25
-- Spring Boot 4.1.1, Spring Web MVC, Spring Data JPA, Hibernate
+- Spring Boot 4.1.2, Spring Web MVC, Spring Data JPA, Hibernate
 - PostgreSQL 16
-- Maven Wrapper
+- Gradle Wrapper
 - Docker Compose
 
 ## Menjalankan aplikasi
@@ -30,7 +30,7 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
 3. Jalankan backend:
 
    ```powershell
-   .\mvnw.cmd spring-boot:run
+   .\gradlew.bat bootRun
    ```
 
    Backend berjalan di `http://localhost:8080`.
