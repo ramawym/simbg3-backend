@@ -8,6 +8,8 @@ import java.util.*;
 public interface JadwalDistribusiRepository extends JpaRepository<JadwalDistribusi, String> {
     boolean existsByDapurIdAndTanggalDistribusi(String id, LocalDate tanggal);
 
+    boolean existsByDapurIdAndTanggalDistribusiAndStatusNot(String id, LocalDate tanggal, String status);
+
     List<JadwalDistribusi> findByTanggalDistribusi(LocalDate tanggal);
 
     List<JadwalDistribusi> findByStatus(String status);

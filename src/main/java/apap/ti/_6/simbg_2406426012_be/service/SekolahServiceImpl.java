@@ -39,8 +39,10 @@ public class SekolahServiceImpl implements SekolahService {
             throw new IllegalStateException("NPSN " + n + " sudah terdaftar");
         Dapur d = dapur(String.valueOf(r.get("dapurId")));
         int needs = Integer.parseInt(r.get("kebutuhanPorsiHarian").toString());
-        if (needs < 1 || needs > d.getKapasitasProduksiHarian())
-            throw new IllegalArgumentException("Kebutuhan porsi harus > 0 dan tidak melebihi kapasitas dapur");
+        if (needs < 1)
+            throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");
+        if (needs > d.getKapasitasProduksiHarian())
+            throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
         OffsetDateTime now = OffsetDateTime.now();
         return dto(sekolahRepo.save(new Sekolah(nextId(), d, n, str(r, "namaSekolah"), str(r, "jenjang"), str(r, "alamat"),
                         needs, str(r, "namaKontak"), str(r, "teleponKontak"), "AKTIF", now, now)));
@@ -64,8 +66,8 @@ public class SekolahServiceImpl implements SekolahService {
         }
         if (r.containsKey("kebutuhanPorsiHarian")) {
             int n = Integer.parseInt(r.get("kebutuhanPorsiHarian").toString());
-            if (n < 1 || n > s.getDapur().getKapasitasProduksiHarian())
-                throw new IllegalArgumentException("Kebutuhan porsi melebihi kapasitas dapur");
+            if (n < 1)
+                throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");
             s.setKebutuhanPorsiHarian(n);
         }
         if (r.containsKey("namaSekolah"))
@@ -78,6 +80,8 @@ public class SekolahServiceImpl implements SekolahService {
             s.setNamaKontak(str(r, "namaKontak"));
         if (r.containsKey("teleponKontak"))
             s.setTeleponKontak(str(r, "teleponKontak"));
+        if (s.getKebutuhanPorsiHarian() > s.getDapur().getKapasitasProduksiHarian())
+            throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
         s.setUpdatedAt(OffsetDateTime.now());
         return dto(sekolahRepo.save(s));
     }

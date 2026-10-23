@@ -41,7 +41,7 @@ public class JadwalController {
 
     @PostMapping("/{id}/generate-alokasi")
     public BaseResponseDTO<?> generate(@PathVariable String id) {
-        return BaseResponseDTO.of(200, "Success", pengirimanService.generate(id));
+        return BaseResponseDTO.of(201, "Success", pengirimanService.generate(id));
     }
 
     @GetMapping("/{id}")

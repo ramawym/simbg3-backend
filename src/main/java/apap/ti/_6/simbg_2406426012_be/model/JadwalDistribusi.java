@@ -9,7 +9,6 @@ import java.time.*;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@Table(uniqueConstraints = @UniqueConstraint(columnNames = { "dapur_id", "tanggal_distribusi" }))
 public class JadwalDistribusi {
     @Id
     private String id;

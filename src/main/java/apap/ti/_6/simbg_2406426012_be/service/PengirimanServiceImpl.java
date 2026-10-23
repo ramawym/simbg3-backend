@@ -67,7 +67,7 @@ public class PengirimanServiceImpl implements PengirimanService {
         if (amount < s.getKebutuhanPorsiHarian())
             throw new IllegalArgumentException("Jumlah porsi dikirim tidak boleh kurang dari kebutuhan sekolah");
         if (j.getTotalPorsiDialokasikan() + amount > j.getTotalPorsiTersedia())
-            throw new IllegalArgumentException("Alokasi melebihi sisa porsi jadwal");
+            throw new IllegalStateException("Alokasi melebihi sisa porsi jadwal");
         OffsetDateTime now = OffsetDateTime.now();
         Pengiriman p = new Pengiriman(id("PGR", pr.count()), j, s, null, s.getKebutuhanPorsiHarian(), amount,
                 "DIJADWALKAN", null, null, null, null, null, null, null, now, now);
@@ -88,7 +88,7 @@ public class PengirimanServiceImpl implements PengirimanService {
             throw new IllegalArgumentException("Jumlah porsi dikirim kurang dari snapshot kebutuhan");
         int diff = n - p.getJumlahPorsiDikirim();
         if (p.getJadwal().getTotalPorsiDialokasikan() + diff > p.getJadwal().getTotalPorsiTersedia())
-            throw new IllegalArgumentException("Alokasi melebihi sisa porsi jadwal");
+            throw new IllegalStateException("Alokasi melebihi sisa porsi jadwal");
         p.getJadwal().setTotalPorsiDialokasikan(p.getJadwal().getTotalPorsiDialokasikan() + diff);
         p.setJumlahPorsiDikirim(n);
         p.setUpdatedAt(OffsetDateTime.now());
@@ -119,7 +119,7 @@ public class PengirimanServiceImpl implements PengirimanService {
         int needed = targets.stream().mapToInt(Sekolah::getKebutuhanPorsiHarian).sum(),
                 remaining = j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan();
         if (needed > remaining)
-            throw new IllegalArgumentException(
+            throw new IllegalStateException(
                     "Kebutuhan alokasi melebihi sisa jadwal sebanyak " + (needed - remaining) + " porsi");
         List<PengirimanResponseDTO> out = new ArrayList<>();
         for (Sekolah s : targets)
@@ -134,6 +134,8 @@ public class PengirimanServiceImpl implements PengirimanService {
             throw new IllegalStateException("Pengiriman hanya dapat diberangkatkan dari jadwal Final");
         Kurir k = kr.findById(req(r, "kurirId")).orElseThrow(() -> new NoSuchElementException("Kurir tidak ditemukan"));
         OffsetDateTime when = OffsetDateTime.parse(req(r, "waktuBerangkat"));
+        if (!when.toLocalDate().equals(p.getJadwal().getTanggalDistribusi()))
+            throw new IllegalArgumentException("Tanggal waktuBerangkat harus sama dengan tanggal distribusi jadwal");
         p.setKurir(k);
         p.setWaktuBerangkat(when);
         p.setBatasWaktuTiba(when.plusMinutes(240));
@@ -155,7 +157,9 @@ public class PengirimanServiceImpl implements PengirimanService {
         if (!"DALAM_PERJALANAN".equals(p.getStatus()))
             throw new IllegalStateException("Hanya pengiriman Dalam Perjalanan dapat ditandai Gagal");
         OffsetDateTime now = OffsetDateTime.now();
-        history(p, "DALAM_PERJALANAN", "GAGAL", req(r, "alasan"), now);
+        String reason = req(r, "alasan");
+        p.setCatatanPenerimaan(reason);
+        history(p, "DALAM_PERJALANAN", "GAGAL", reason, now);
         p = pr.save(p);
         finishIfComplete(p.getJadwal());
         return view(p);
@@ -164,18 +168,20 @@ public class PengirimanServiceImpl implements PengirimanService {
     public KonfirmasiRingkasResponseDTO checkConfirmation(Map<String, Object> r) {
         Pengiriman p = shipment(req(r, "id"));
         if (!"DALAM_PERJALANAN".equals(p.getStatus())
-                || !Objects.equals(req(r, "kodeKonfirmasi"), p.getKodeKonfirmasi()))
+                || !req(r, "kodeKonfirmasi").equalsIgnoreCase(p.getKodeKonfirmasi()))
             throw new IllegalArgumentException("ID atau kode konfirmasi tidak valid");
         return summary(p);
     }
 
     public PengirimanResponseDTO confirm(Map<String, Object> r) {
         Pengiriman p = shipment(req(r, "id"));
-        if (!Objects.equals(req(r, "kodeKonfirmasi"), p.getKodeKonfirmasi()))
+        if (!req(r, "kodeKonfirmasi").equalsIgnoreCase(p.getKodeKonfirmasi()))
             throw new IllegalArgumentException("Kode konfirmasi tidak valid");
         if (!"DALAM_PERJALANAN".equals(p.getStatus()))
             throw new IllegalStateException("Pengiriman tidak sedang dalam perjalanan");
         OffsetDateTime received = OffsetDateTime.parse(req(r, "waktuDiterima"));
+        if (received.isBefore(p.getWaktuBerangkat()))
+            throw new IllegalStateException("Waktu diterima tidak boleh lebih awal daripada waktu berangkat");
         String name = req(r, "namaPenerimaSekolah");
         p.setNamaPenerimaSekolah(name);
         p.setCatatanPenerimaan((String) r.get("catatanPenerimaan"));
@@ -185,16 +191,27 @@ public class PengirimanServiceImpl implements PengirimanService {
             p.setJumlahPorsiDiterima(0);
         } else {
             String type = req(r, "jenisKonfirmasi").toUpperCase(Locale.ROOT);
+            String condition = req(r, "kondisiPenerimaan").toUpperCase(Locale.ROOT).replace(' ', '_');
+            if (!Set.of("BAIK", "SEBAGIAN_RUSAK", "RUSAK").contains(condition))
+                throw new IllegalArgumentException("Kondisi penerimaan tidak valid");
             if ("TOLAK".equals(type)) {
+                if (r.get("catatanPenerimaan") == null || r.get("catatanPenerimaan").toString().isBlank())
+                    throw new IllegalArgumentException("Catatan penerimaan wajib diisi jika pengiriman ditolak");
                 next = "DITOLAK";
                 p.setJumlahPorsiDiterima(0);
+                p.setKondisiPenerimaan(condition);
             } else if ("TERIMA".equals(type)) {
                 int accepted = Integer.parseInt(req(r, "jumlahPorsiDiterima"));
                 if (accepted < 0 || accepted > p.getJumlahPorsiDikirim())
                     throw new IllegalArgumentException("Jumlah diterima di luar rentang");
                 p.setJumlahPorsiDiterima(accepted);
-                p.setKondisiPenerimaan(req(r, "kondisiPenerimaan"));
+                if ("RUSAK".equals(condition))
+                    throw new IllegalArgumentException("Kondisi Rusak hanya dapat digunakan jika penerimaan ditolak");
+                p.setKondisiPenerimaan(condition);
                 next = accepted < p.getJumlahPorsiDikirim() ? "DITERIMA_SEBAGIAN" : "DITERIMA";
+                if ("DITERIMA_SEBAGIAN".equals(next) && (r.get("catatanPenerimaan") == null
+                        || r.get("catatanPenerimaan").toString().isBlank()))
+                    throw new IllegalArgumentException("Catatan penerimaan wajib diisi untuk penerimaan sebagian");
             } else
                 throw new IllegalArgumentException("jenisKonfirmasi harus TERIMA atau TOLAK");
         }
@@ -225,11 +242,13 @@ public class PengirimanServiceImpl implements PengirimanService {
 
     public AntrianKonfirmasiResponseDTO queue() {
         List<AntrianKonfirmasiResponseDTO.Item> items = pr.findByStatusOrderByBatasWaktuTibaAsc("DALAM_PERJALANAN").stream()
-                .map(p -> {
-                    long remaining = Duration.between(OffsetDateTime.now(), p.getBatasWaktuTiba()).toMinutes();
-                    return new AntrianKonfirmasiResponseDTO.Item(p.getId(),p.getSekolah().getNamaSekolah(),p.getJadwal().getDapur().getNamaDapur(),p.getKurir()==null?"":p.getKurir().getNama(),p.getJumlahPorsiDikirim(),p.getWaktuBerangkat(),p.getBatasWaktuTiba(),remaining,remaining<30,remaining<0,remaining<0?"Konfirmasi sekolah akan menghasilkan status Kedaluwarsa":null);
-                }).toList();
-        return new AntrianKonfirmasiResponseDTO(items.isEmpty() ? "Semua pengiriman sudah dikonfirmasi" : "Antrian pengiriman menunggu konfirmasi",items);
+                .map(p -> new AntrianKonfirmasiResponseDTO.Item(p.getId(), p.getSekolah().getNamaSekolah(),
+                        p.getJadwal().getDapur().getNamaDapur(), p.getKurir() == null ? "" : p.getKurir().getNama(),
+                        p.getJumlahPorsiDikirim(), p.getWaktuBerangkat(), p.getBatasWaktuTiba()))
+                .toList();
+        return new AntrianKonfirmasiResponseDTO(
+                items.isEmpty() ? "Semua pengiriman sudah dikonfirmasi." : "Antrian pengiriman menunggu konfirmasi",
+                items);
     }
 
     private KonfirmasiRingkasResponseDTO summary(Pengiriman p) {
@@ -264,9 +283,9 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public StatistikResponseDTO statistics(String period, int year) {
-        boolean quarter = "KUARTALAN".equalsIgnoreCase(period) || "QUARTERLY".equalsIgnoreCase(period);
-        if (!quarter && !"BULANAN".equalsIgnoreCase(period) && !"MONTHLY".equalsIgnoreCase(period))
-            throw new IllegalArgumentException("periode harus BULANAN atau KUARTALAN");
+        boolean quarter = "KUARTAL".equalsIgnoreCase(period);
+        if (!quarter && !"BULANAN".equalsIgnoreCase(period))
+            throw new IllegalArgumentException("period harus BULANAN atau KUARTAL");
         int count = quarter ? 4 : 12;
         List<StatistikResponseDTO.PeriodeDTO> rows = new ArrayList<>();
         List<Pengiriman> all = pr.findAll();
@@ -278,14 +297,17 @@ public class PengirimanServiceImpl implements PengirimanService {
                                     : p.getJadwal().getTanggalDistribusi().getMonthValue() == slot)
                             && finalStatuses.contains(p.getStatus()))
                     .toList();
+            long accepted = selected.stream().mapToLong(p -> Optional.ofNullable(p.getJumlahPorsiDiterima()).orElse(0)).sum();
             rows.add(new StatistikResponseDTO.PeriodeDTO(i,
                     selected.stream().filter(p -> "DITERIMA".equals(p.getStatus())).count(),
                     selected.stream().filter(p -> "DITERIMA_SEBAGIAN".equals(p.getStatus())).count(),
                     selected.stream().filter(p -> "DITOLAK".equals(p.getStatus())).count(),
                     selected.stream().filter(p -> "KEDALUWARSA".equals(p.getStatus())).count(),
                     selected.stream().filter(p -> "GAGAL".equals(p.getStatus())).count(),
+                    selected.stream().mapToLong(Pengiriman::getJumlahPorsiDikirim).sum(),
+                    accepted,
                     selected.stream().mapToLong(this::wasted).sum()));
         }
-        return new StatistikResponseDTO(quarter ? "KUARTALAN" : "BULANAN", year, rows);
+        return new StatistikResponseDTO(quarter ? "KUARTAL" : "BULANAN", year, rows);
     }
 }

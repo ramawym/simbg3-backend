@@ -34,10 +34,12 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         int total = Integer.parseInt(required(r, "totalPorsiTersedia"));
         if (date.isBefore(LocalDate.now()))
             throw new IllegalArgumentException("Tanggal distribusi tidak boleh di masa lalu");
-        if (total < 1 || total > d.getKapasitasProduksiHarian())
-            throw new IllegalArgumentException("totalPorsiTersedia " + total
+        if (total < 1)
+            throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
+        if (total > d.getKapasitasProduksiHarian())
+            throw new IllegalStateException("totalPorsiTersedia " + total
                     + " melebihi kapasitas produksi harian dapur (" + d.getKapasitasProduksiHarian() + ")");
-        if (repo.existsByDapurIdAndTanggalDistribusi(dapurId, date))
+        if (repo.existsByDapurIdAndTanggalDistribusiAndStatusNot(dapurId, date, "DIBATALKAN"))
             throw new IllegalStateException("Jadwal untuk dapur dan tanggal tersebut sudah ada");
         OffsetDateTime now = OffsetDateTime.now();
         return dto(repo.save(
@@ -71,7 +73,7 @@ if (n < 1)
 if (n < j.getTotalPorsiDialokasikan())
             throw new IllegalArgumentException("Total porsi tersedia tidak dapat kurang dari porsi yang dialokasikan");
         if (n > j.getDapur().getKapasitasProduksiHarian())
-            throw new IllegalArgumentException("Total porsi melebihi kapasitas produksi dapur");
+            throw new IllegalStateException("Total porsi melebihi kapasitas produksi dapur");
         j.setTotalPorsiTersedia(n);
         j.setUpdatedAt(OffsetDateTime.now());
         return dto(repo.save(j), false);
@@ -82,6 +84,10 @@ if (n < j.getTotalPorsiDialokasikan())
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal Draf yang dapat difinalisasi");
         List<Sekolah> active = sekolahRepo.findByDapurIdAndStatus(j.getDapur().getId(), "AKTIF");
+        if (active.isEmpty())
+            throw new IllegalStateException("Jadwal tidak dapat difinalisasi karena belum ada sekolah aktif");
+        if (pengirimanRepo.findByJadwalIdAndStatusNot(id, "DIBATALKAN").isEmpty())
+            throw new IllegalStateException("Jadwal harus memiliki minimal satu alokasi sebelum finalisasi");
         for (Sekolah s : active)
             if (!pengirimanRepo.existsByJadwalIdAndSekolahIdAndStatusNot(id, s.getId(), "DIBATALKAN"))
                 throw new IllegalStateException("Semua sekolah aktif harus dialokasikan sebelum finalisasi");

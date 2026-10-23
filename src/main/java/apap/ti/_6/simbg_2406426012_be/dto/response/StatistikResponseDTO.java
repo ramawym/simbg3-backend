@@ -4,6 +4,6 @@ import java.util.List;
 
 public record StatistikResponseDTO(String period, int year, List<PeriodeDTO> data) {
     public record PeriodeDTO(int periode, long diterima, long diterimaSebagian, long ditolak, long kedaluwarsa,
-            long gagal, long totalPorsiTerbuang) {
+            long gagal, long totalPorsiDikirim, long totalPorsiDiterima, long totalPorsiTerbuang) {
     }
 }
