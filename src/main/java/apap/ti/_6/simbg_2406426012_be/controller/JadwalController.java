@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 
 @RestController
-@RequestMapping({ "/api/jadwal", "/jadwal" })
+@RequestMapping("/api/jadwal")
 public class JadwalController {
     private final JadwalDistribusiService service;
     private final PengirimanService pengirimanService;

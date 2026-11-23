@@ -8,7 +8,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.*;
 
 @RestController
-@RequestMapping({"/api/konfirmasi", "konfirmasi"})
+@RequestMapping("/api/konfirmasi")
 public class KonfirmasiController {
     private final PengirimanService service;
 

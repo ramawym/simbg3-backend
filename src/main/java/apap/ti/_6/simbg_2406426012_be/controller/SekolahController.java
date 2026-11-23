@@ -7,7 +7,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
-@RequestMapping({ "/api/sekolah", "/sekolah" })
+@RequestMapping("/api/sekolah")
 public class SekolahController {
     private final SekolahService service;
 
