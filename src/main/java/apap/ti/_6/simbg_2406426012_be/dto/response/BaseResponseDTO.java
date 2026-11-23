@@ -1,6 +1,7 @@
 package apap.ti._6.simbg_2406426012_be.dto.response;
 
 import java.time.OffsetDateTime;
+import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 
 public class BaseResponseDTO<T> {
     private int status;
@@ -15,7 +16,7 @@ public class BaseResponseDTO<T> {
         status = s;
         message = m;
         data = d;
-        timestamp = OffsetDateTime.now();
+        timestamp = WaktuDistribusi.now();
     }
 
     public static <T> BaseResponseDTO<T> of(int s, String m, T d) {

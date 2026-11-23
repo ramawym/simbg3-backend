@@ -3,6 +3,7 @@ package apap.ti._6.simbg_2406426012_be.controller;
 import apap.ti._6.simbg_2406426012_be.dto.request.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import apap.ti._6.simbg_2406426012_be.service.SekolahService;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -15,6 +16,7 @@ public class SekolahController {
     }
 
     @PostMapping("/create")
+    @ResponseStatus(HttpStatus.CREATED)
     public BaseResponseDTO<?> create(@RequestBody CreateSekolahRequestDTO request) {
         return BaseResponseDTO.of(201, "Success", service.create(request.toMap()));
     }

@@ -1,5 +1,6 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
@@ -20,6 +21,10 @@ public class SekolahServiceImpl implements SekolahService {
         sekolahRepo = s;
         dapurRepo = d;
         pengirimanRepo = p;
+    }
+
+    private String kodeJenjang(String jenjang) {
+        return jenjang == null ? null : jenjang.strip().toUpperCase(Locale.ROOT).replace('/', '_');
     }
 
     private Dapur dapur(String id) {
@@ -43,8 +48,8 @@ public class SekolahServiceImpl implements SekolahService {
             throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");
         if (needs > d.getKapasitasProduksiHarian())
             throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
-        OffsetDateTime now = OffsetDateTime.now();
-        return dto(sekolahRepo.save(new Sekolah(nextId(), d, n, str(r, "namaSekolah"), str(r, "jenjang"), str(r, "alamat"),
+        OffsetDateTime now = WaktuDistribusi.now();
+        return dto(sekolahRepo.save(new Sekolah(nextId(), d, n, str(r, "namaSekolah"), kodeJenjang(str(r, "jenjang")), str(r, "alamat"),
                         needs, str(r, "namaKontak"), str(r, "teleponKontak"), "AKTIF", now, now)));
     }
 
@@ -73,7 +78,7 @@ public class SekolahServiceImpl implements SekolahService {
         if (r.containsKey("namaSekolah"))
             s.setNamaSekolah(str(r, "namaSekolah"));
         if (r.containsKey("jenjang"))
-            s.setJenjang(str(r, "jenjang"));
+            s.setJenjang(kodeJenjang(str(r, "jenjang")));
         if (r.containsKey("alamat"))
             s.setAlamat(str(r, "alamat"));
         if (r.containsKey("namaKontak"))
@@ -82,7 +87,7 @@ public class SekolahServiceImpl implements SekolahService {
             s.setTeleponKontak(str(r, "teleponKontak"));
         if (s.getKebutuhanPorsiHarian() > s.getDapur().getKapasitasProduksiHarian())
             throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
-        s.setUpdatedAt(OffsetDateTime.now());
+        s.setUpdatedAt(WaktuDistribusi.now());
         return dto(sekolahRepo.save(s));
     }
 
@@ -102,7 +107,7 @@ public class SekolahServiceImpl implements SekolahService {
     public List<SekolahResponseDTO> list(String status, String jenjang, String dapurId, String query) {
         return sekolahRepo.findAll().stream()
                 .filter(s -> status == null || status.equalsIgnoreCase(s.getStatus()))
-                .filter(s -> jenjang == null || jenjang.equalsIgnoreCase(s.getJenjang()))
+                .filter(s -> jenjang == null || kodeJenjang(jenjang).equals(kodeJenjang(s.getJenjang())))
                 .filter(s -> dapurId == null || dapurId.equals(s.getDapur().getId()))
                 .filter(s -> query == null || s.getNamaSekolah().toLowerCase().contains(query.toLowerCase())
                         || s.getNpsn().contains(query))
@@ -117,7 +122,7 @@ public class SekolahServiceImpl implements SekolahService {
             throw new IllegalStateException("Sekolah " + id
                     + " tidak dapat dinonaktifkan karena masih memiliki pengiriman Dijadwalkan atau Dalam Perjalanan");
         s.setStatus("NONAKTIF");
-        s.setUpdatedAt(OffsetDateTime.now());
+        s.setUpdatedAt(WaktuDistribusi.now());
         return dto(sekolahRepo.save(s));
     }
 
@@ -133,8 +138,8 @@ public class SekolahServiceImpl implements SekolahService {
                         p.getJumlahPorsiDiterima(), p.getStatus()))
                 .toList() : List.of();
         return new SekolahResponseDTO(s.getId(), s.getDapur().getId(), s.getDapur().getNamaDapur(), s.getNpsn(),
-                s.getNamaSekolah(), s.getJenjang(), s.getAlamat(), s.getKebutuhanPorsiHarian(), s.getNamaKontak(),
-                s.getTeleponKontak(), s.getStatus(), s.getCreatedAt(), s.getUpdatedAt(), history);
+                s.getNamaSekolah(), kodeJenjang(s.getJenjang()), s.getAlamat(), s.getKebutuhanPorsiHarian(), s.getNamaKontak(),
+                s.getTeleponKontak(), s.getStatus(), WaktuDistribusi.wib(s.getCreatedAt()), WaktuDistribusi.wib(s.getUpdatedAt()), history);
     }
 
     private String str(Map<String, Object> r, String k) {

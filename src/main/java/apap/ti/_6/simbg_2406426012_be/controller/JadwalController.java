@@ -5,6 +5,8 @@ import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import apap.ti._6.simbg_2406426012_be.dto.response.GenerateAlokasiResponseDTO;
 import apap.ti._6.simbg_2406426012_be.service.JadwalDistribusiService;
 import apap.ti._6.simbg_2406426012_be.service.PengirimanService;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import java.time.LocalDate;
 
@@ -20,6 +22,7 @@ public class JadwalController {
     }
 
     @PostMapping("/create")
+    @ResponseStatus(HttpStatus.CREATED)
     public BaseResponseDTO<?> create(@RequestBody CreateJadwalRequestDTO request) {
         return BaseResponseDTO.of(201, "Success", service.create(request.toMap()));
     }
@@ -40,8 +43,10 @@ public class JadwalController {
     }
 
     @PostMapping("/{id}/generate-alokasi")
-    public BaseResponseDTO<?> generate(@PathVariable String id) {
-        return BaseResponseDTO.of(201, "Success", pengirimanService.generate(id));
+    public ResponseEntity<BaseResponseDTO<?>> generate(@PathVariable String id) {
+        GenerateAlokasiResponseDTO result = pengirimanService.generate(id);
+        int status = result.pengiriman().isEmpty() ? 200 : 201;
+        return ResponseEntity.status(status).body(BaseResponseDTO.of(status, result.message(), result));
     }
 
     @GetMapping("/{id}")

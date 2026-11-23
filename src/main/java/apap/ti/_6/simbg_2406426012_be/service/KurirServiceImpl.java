@@ -4,6 +4,7 @@ import apap.ti._6.simbg_2406426012_be.dto.response.KurirResponseDTO;
 import apap.ti._6.simbg_2406426012_be.repository.KurirRepository;
 import org.springframework.stereotype.Service;
 import java.util.List;
+import java.util.Locale;
 
 @Service
 public class KurirServiceImpl implements KurirService {
@@ -15,6 +16,6 @@ public class KurirServiceImpl implements KurirService {
 
     public List<KurirResponseDTO> findAll() {
         return repository.findAll().stream().map(k -> new KurirResponseDTO(k.getId(), k.getNama(), k.getTelepon(),
-                k.getJenisKendaraan(), k.getPlatNomor())).toList();
+                k.getJenisKendaraan().toUpperCase(Locale.ROOT), k.getPlatNomor())).toList();
     }
 }
