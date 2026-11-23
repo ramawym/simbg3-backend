@@ -2,6 +2,7 @@ package apap.ti._6.simbg_2406426012_be.model;
 
 import jakarta.persistence.*;
 import lombok.*;
+import org.hibernate.annotations.ColumnDefault;
 import java.time.OffsetDateTime;
 
 @Entity
@@ -19,4 +20,7 @@ public class Dapur {
     private String telepon;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    @Column(nullable = false)
+    @ColumnDefault("'AKTIF'")
+    private String status = "AKTIF";
 }

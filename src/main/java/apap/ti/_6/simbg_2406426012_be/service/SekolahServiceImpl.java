@@ -28,8 +28,12 @@ public class SekolahServiceImpl implements SekolahService {
     }
 
     private Dapur dapur(String id) {
-        return dapurRepo.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Dapur " + id + " tidak ditemukan"));
+        Dapur dapur = dapurRepo.findForUpdate(id)
+                .orElseThrow(() -> new NoSuchElementException("Dapur " + id + " tidak ditemukan"));
+        if (!"AKTIF".equals(dapur.getStatus())) {
+            throw new IllegalStateException("Dapur nonaktif tidak dapat menerima penugasan sekolah");
+        }
+        return dapur;
     }
 
     private String nextId() {
@@ -70,6 +74,8 @@ public class SekolahServiceImpl implements SekolahService {
             s.setDapur(dapur(str(r, "dapurId")));
         }
         if (r.containsKey("kebutuhanPorsiHarian")) {
+            dapurRepo.findForUpdate(s.getDapur().getId())
+                    .orElseThrow(() -> new NoSuchElementException("Dapur tidak ditemukan"));
             int n = Integer.parseInt(r.get("kebutuhanPorsiHarian").toString());
             if (n < 1)
                 throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");

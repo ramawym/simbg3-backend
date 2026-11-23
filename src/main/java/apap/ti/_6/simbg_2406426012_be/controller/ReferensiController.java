@@ -19,6 +19,11 @@ public class ReferensiController {
         return BaseResponseDTO.of(200, "Success", dapurService.findAll());
     }
 
+    @GetMapping("/api/dapur/{id}")
+    public BaseResponseDTO<?> detailDapur(@PathVariable String id) {
+        return BaseResponseDTO.of(200, "Success", dapurService.get(id));
+    }
+
     @GetMapping("/api/kurir")
     public BaseResponseDTO<?> kurir() {
         return BaseResponseDTO.of(200, "Success", kurirService.findAll());
