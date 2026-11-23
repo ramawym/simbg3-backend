@@ -1,5 +1,6 @@
 package apap.ti._6.simbg_2406426012_be.controller;
 
+import apap.ti._6.simbg_2406426012_be.config.InternalApiKey.InvalidKeyException;
 import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -11,6 +12,11 @@ import java.util.*;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
+    @ExceptionHandler(InvalidKeyException.class)
+    public ResponseEntity<BaseResponseDTO<?>> unauthorized(InvalidKeyException e) {
+        return ResponseEntity.status(401).body(BaseResponseDTO.of(401, e.getMessage(), null));
+    }
+
     @ExceptionHandler({NoSuchElementException.class, NoResourceFoundException.class})
     public ResponseEntity<BaseResponseDTO<?>> notFound(Exception e) {
         return ResponseEntity.status(404).body(BaseResponseDTO.of(404, e.getMessage(), null));

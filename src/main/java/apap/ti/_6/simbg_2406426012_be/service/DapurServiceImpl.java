@@ -11,6 +11,7 @@ import apap.ti._6.simbg_2406426012_be.repository.SekolahRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.NoSuchElementException;
@@ -36,6 +37,10 @@ public class DapurServiceImpl implements DapurService {
 
     public List<DapurResponseDTO> findAll() {
         return repository.findAll().stream().sorted(Comparator.comparing(Dapur::getId)).map(this::dto).toList();
+    }
+
+    public List<DapurResponseDTO> findUpdatedAfter(OffsetDateTime updatedSince) {
+        return repository.findByUpdatedAtAfterOrderByIdAsc(updatedSince).stream().map(this::dto).toList();
     }
 
     public DapurResponseDTO get(String id) {
