@@ -1,6 +1,7 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
 import apap.ti._6.simbg_2406426012_be.model.*;
+import apap.ti._6.simbg_2406426012_be.model.RiwayatStatusPengiriman.Sumber;
 import apap.ti._6.simbg_2406426012_be.repository.RiwayatStatusPengirimanRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -19,17 +20,27 @@ public class RiwayatStatusPengirimanServiceImpl implements RiwayatStatusPengirim
     }
 
     public void recordInitial(Pengiriman p, OffsetDateTime at) {
-        record(p, null, p.getStatus(), "Alokasi dibuat", at);
+        record(p, null, p.getStatus(), "Alokasi dibuat", at, Sumber.MANUAL);
     }
 
     public void recordTransition(Pengiriman p, String next, String note, OffsetDateTime at) {
-        record(p, p.getStatus(), next, note, at);
+        transition(p, next, note, at, Sumber.MANUAL);
+    }
+
+    public void recordSystemTransition(Pengiriman p, String next, String note, OffsetDateTime at) {
+        transition(p, next, note, at, Sumber.SISTEM);
+    }
+
+    private void transition(Pengiriman p, String next, String note, OffsetDateTime at, Sumber sumber) {
+        record(p, p.getStatus(), next, note, at, sumber);
         p.setStatus(next);
         p.setUpdatedAt(at);
     }
 
-    private void record(Pengiriman p, String old, String next, String note, OffsetDateTime at) {
+    private void record(Pengiriman p, String old, String next, String note, OffsetDateTime at, Sumber sumber) {
         long number = jdbc.queryForObject("select nextval('riwayat_status_pengiriman_id_seq')", Long.class);
-        repository.save(new RiwayatStatusPengiriman("RSP%04d".formatted(number), p, old, next, at, note, at));
+        String pelaku = sumber == Sumber.SISTEM ? "SISTEM" : null;
+        repository.save(new RiwayatStatusPengiriman("RSP%04d".formatted(number), p, old, next, at, note, at,
+                pelaku, pelaku, sumber));
     }
 }

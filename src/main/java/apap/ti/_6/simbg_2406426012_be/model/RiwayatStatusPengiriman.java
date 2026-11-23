@@ -20,4 +20,10 @@ public class RiwayatStatusPengiriman {
     @Column(length = 2000)
     private String keterangan;
     private OffsetDateTime createdAt;
+    private String diubahOleh;
+    private String peranPengubah;
+    @Enumerated(EnumType.STRING)
+    private Sumber sumber;
+
+    public enum Sumber { MANUAL, SISTEM }
 }

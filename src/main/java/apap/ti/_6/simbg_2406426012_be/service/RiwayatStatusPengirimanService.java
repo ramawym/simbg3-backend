@@ -7,4 +7,6 @@ public interface RiwayatStatusPengirimanService {
     void recordInitial(Pengiriman pengiriman, OffsetDateTime waktu);
 
     void recordTransition(Pengiriman pengiriman, String nextStatus, String keterangan, OffsetDateTime waktu);
+
+    void recordSystemTransition(Pengiriman pengiriman, String nextStatus, String keterangan, OffsetDateTime waktu);
 }

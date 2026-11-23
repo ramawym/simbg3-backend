@@ -42,20 +42,15 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
 
 ## Seed data
 
-Saat pertama kali *running* di *database* kosong, sistem otomatis melakukan *seeding*:
+Database kosong otomatis diisi dengan lima dapur dan lima kurir. Data sekolah, jadwal,
+pengiriman, dan riwayat tidak dibuat oleh seeder. Data yang sudah ada di database tetap tersedia.
 
-- 5 dapur dan 5 kurir
-- 10 sekolah
-- 5 jadwal distribusi dengan status draf, final, dan selesai
-- 10 pengiriman dengan status dijadwalkan, dalam perjalanan, diterima, diterima sebagian, ditolak, kedaluwarsa, dan gagal
-- Riwayat status untuk tiap tahap pengiriman
+Untuk mengakses pengelolaan dapur, laporan distribusi, dan riwayat audit secara lokal
+sebelum otorisasi kelompok tersedia, jalankan backend dengan profil `mbg3-local`.
 
-**Data untuk Testing Konfirmasi:**
-
-| ID Pengiriman | Kode konfirmasi | Status awal |
-| --- | --- | --- |
-| `PGR0002` | `K7Q2MX` | Dalam Perjalanan |
-| `PGR0007` | `M8N2QX` | Dalam Perjalanan |
+```powershell
+.\gradlew.bat bootRun --args="--spring.profiles.active=mbg3-local"
+```
 
 ## Format respons
 
