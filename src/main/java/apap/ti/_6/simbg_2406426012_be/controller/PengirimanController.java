@@ -3,8 +3,8 @@ package apap.ti._6.simbg_2406426012_be.controller;
 import apap.ti._6.simbg_2406426012_be.service.PengirimanService;
 import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import apap.ti._6.simbg_2406426012_be.dto.request.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
-import java.util.*;
 
 @RestController
 @RequestMapping({"/api/pengiriman", "/pengiriman"})
@@ -27,10 +27,12 @@ public class PengirimanController {
 
     @GetMapping("/antrian-konfirmasi")
     public BaseResponseDTO<?> queue() {
-        return BaseResponseDTO.of(200, "Success", service.queue());
+        var queue = service.queue();
+        return BaseResponseDTO.of(200, queue.message(), queue.items());
     }
 
     @PostMapping("/create")
+    @ResponseStatus(HttpStatus.CREATED)
     public BaseResponseDTO<?> create(@RequestBody CreatePengirimanRequestDTO r) {
         return BaseResponseDTO.of(201, "Success", service.create(r.toMap()));
     }

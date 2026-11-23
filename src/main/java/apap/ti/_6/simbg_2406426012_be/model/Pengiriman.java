@@ -33,4 +33,5 @@ public class Pengiriman {
     private String catatanPenerimaan;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
+    private OffsetDateTime waktuDiterima;
 }

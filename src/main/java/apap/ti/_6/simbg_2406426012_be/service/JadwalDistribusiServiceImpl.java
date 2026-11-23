@@ -1,5 +1,6 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
@@ -32,7 +33,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
                 .orElseThrow(() -> new NoSuchElementException("Dapur " + dapurId + " tidak ditemukan"));
         LocalDate date = LocalDate.parse(required(r, "tanggalDistribusi"));
         int total = Integer.parseInt(required(r, "totalPorsiTersedia"));
-        if (date.isBefore(LocalDate.now()))
+        if (date.isBefore(WaktuDistribusi.hariIni()))
             throw new IllegalArgumentException("Tanggal distribusi tidak boleh di masa lalu");
         if (total < 1)
             throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
@@ -41,7 +42,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
                     + " melebihi kapasitas produksi harian dapur (" + d.getKapasitasProduksiHarian() + ")");
         if (repo.existsByDapurIdAndTanggalDistribusiAndStatusNot(dapurId, date, "DIBATALKAN"))
             throw new IllegalStateException("Jadwal untuk dapur dan tanggal tersebut sudah ada");
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = WaktuDistribusi.now();
         return dto(repo.save(
                 new JadwalDistribusi("JDL%04d".formatted(repo.count() + 1), d, date, total, 0, "DRAF", null, now, now)), false);
     }
@@ -75,7 +76,7 @@ if (n < j.getTotalPorsiDialokasikan())
         if (n > j.getDapur().getKapasitasProduksiHarian())
             throw new IllegalStateException("Total porsi melebihi kapasitas produksi dapur");
         j.setTotalPorsiTersedia(n);
-        j.setUpdatedAt(OffsetDateTime.now());
+        j.setUpdatedAt(WaktuDistribusi.now());
         return dto(repo.save(j), false);
     }
 
@@ -92,7 +93,7 @@ if (n < j.getTotalPorsiDialokasikan())
             if (!pengirimanRepo.existsByJadwalIdAndSekolahIdAndStatusNot(id, s.getId(), "DIBATALKAN"))
                 throw new IllegalStateException("Semua sekolah aktif harus dialokasikan sebelum finalisasi");
         j.setStatus("FINAL");
-        j.setUpdatedAt(OffsetDateTime.now());
+        j.setUpdatedAt(WaktuDistribusi.now());
         return dto(repo.save(j), false);
     }
 
@@ -100,11 +101,12 @@ if (n < j.getTotalPorsiDialokasikan())
         JadwalDistribusi j = getEntity(required(r, "id"));
         if (!List.of("DRAF", "FINAL").contains(j.getStatus()))
             throw new IllegalStateException("Jadwal tidak dapat dibatalkan pada status " + j.getStatus());
-        List<Pengiriman> shipments = pengirimanRepo.findByJadwalId(idOf(j));
-        if (shipments.stream().anyMatch(p -> "DALAM_PERJALANAN".equals(p.getStatus()) || p.getWaktuBerangkat() != null))
+        String alasan = required(r, "alasanPembatalan");
+        List<Pengiriman> shipments = pengirimanRepo.findByJadwalId(j.getId());
+        if (shipments.stream().anyMatch(p -> !Set.of("DIJADWALKAN", "DIBATALKAN").contains(p.getStatus())))
             throw new IllegalStateException(
                     "Jadwal tidak dapat dibatalkan karena ada pengiriman yang sudah diberangkatkan");
-        OffsetDateTime now = OffsetDateTime.now();
+        OffsetDateTime now = WaktuDistribusi.now();
         for (Pengiriman p : shipments)
             if ("DIJADWALKAN".equals(p.getStatus())) {
                 historyService.recordTransition(p, "DIBATALKAN", "Dibatalkan otomatis karena jadwal dibatalkan", now);
@@ -112,7 +114,7 @@ if (n < j.getTotalPorsiDialokasikan())
             }
         j.setTotalPorsiDialokasikan(0);
         j.setStatus("DIBATALKAN");
-        j.setAlasanPembatalan(required(r, "alasanPembatalan"));
+        j.setAlasanPembatalan(alasan);
         j.setUpdatedAt(now);
         return dto(repo.save(j), false);
     }
@@ -125,11 +127,7 @@ if (n < j.getTotalPorsiDialokasikan())
         return new JadwalResponseDTO(j.getId(), j.getDapur().getId(), j.getDapur().getNamaDapur(),
                 j.getTanggalDistribusi(), j.getTotalPorsiTersedia(), j.getTotalPorsiDialokasikan(),
                 j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan(), j.getStatus(), j.getAlasanPembatalan(),
-                j.getCreatedAt(), j.getUpdatedAt(), items);
-    }
-
-    private String idOf(JadwalDistribusi j) {
-        return j.getId();
+                WaktuDistribusi.wib(j.getCreatedAt()), WaktuDistribusi.wib(j.getUpdatedAt()), items);
     }
 
     private String required(Map<String, Object> m, String k) {

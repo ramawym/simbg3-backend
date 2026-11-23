@@ -12,7 +12,7 @@ public class BerandaController {
         service = s;
     }
 
-    @GetMapping("/")
+    @GetMapping({"/", "/api/home"})
     public BaseResponseDTO<?> home() {
         return BaseResponseDTO.of(200, "Success", service.dashboard());
     }
