@@ -73,9 +73,11 @@ Jika terjadi kesalahan, `data` bernilai `null` dan `message` berisi keterangan k
 
 | Method | Endpoint | Keterangan |
 | --- | --- | --- |
-| `GET` | `/` | Ringkasan dashboard distribusi |
+| `GET` | `/api/home` | Ringkasan dashboard distribusi |
 | `GET` | `/api/dapur` | Daftar dapur |
 | `GET` | `/api/kurir` | Daftar kurir |
+| `GET` | `/api/internal/dapur` | Daftar dapur dengan header `X-API-KEY`; filter opsional `updatedSince` (ISO-8601 dengan offset) |
+| `GET` | `/api/internal/dapur/{id}` | Detail dapur dengan header `X-API-KEY` |
 
 ### Sekolah
 
