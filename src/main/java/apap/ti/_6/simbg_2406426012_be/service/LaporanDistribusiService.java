@@ -2,6 +2,7 @@ package apap.ti._6.simbg_2406426012_be.service;
 
 import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.dto.response.BeritaAcaraResponseDTO;
+import apap.ti._6.simbg_2406426012_be.dto.response.PengirimanInternalResponseDTO;
 import apap.ti._6.simbg_2406426012_be.dto.response.RealisasiPorsiResponseDTO;
 import apap.ti._6.simbg_2406426012_be.dto.response.RealisasiPorsiResponseDTO.GroupBy;
 import apap.ti._6.simbg_2406426012_be.model.JadwalDistribusi;
@@ -53,6 +54,16 @@ public class LaporanDistribusiService {
                 jadwal.getTanggalDistribusi(), jadwal.getStatus(), jadwal.getTotalPorsiTersedia(),
                 jadwal.getTotalPorsiDialokasikan(), total.porsiDikirim(), total.porsiDiterima(), total.porsiTerbuang(),
                 items);
+    }
+
+    public PengirimanInternalResponseDTO detailPengiriman(String id) {
+        Pengiriman p = pengirimanRepository.findById(id)
+                .orElseThrow(() -> new NoSuchElementException("Pengiriman " + id + " tidak ditemukan"));
+        JadwalDistribusi jadwal = p.getJadwal();
+        boolean statusAkhir = PorsiDistribusi.STATUS_AKHIR.contains(p.getStatus());
+        return new PengirimanInternalResponseDTO(p.getId(), jadwal.getId(), jadwal.getDapur().getId(),
+                p.getSekolah().getId(), jadwal.getTanggalDistribusi(), p.getStatus(), p.getJumlahPorsiDikirim(),
+                statusAkhir ? PorsiDistribusi.diterima(p) : null, statusAkhir ? PorsiDistribusi.terbuang(p) : null);
     }
 
     public RealisasiPorsiResponseDTO realisasi(LocalDate dari, LocalDate sampai, String dapurId, String sekolahId,

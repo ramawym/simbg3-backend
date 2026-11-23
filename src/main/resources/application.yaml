@@ -11,6 +11,9 @@ spring:
   sql:
     init:
       mode: always
+  jackson:
+    deserialization:
+      accept-float-as-int: false
   jpa:
     hibernate:
       ddl-auto: update
