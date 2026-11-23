@@ -4,10 +4,13 @@ import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 @Transactional
@@ -29,8 +32,11 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
 
     public JadwalResponseDTO create(Map<String, Object> r) {
         String dapurId = required(r, "dapurId");
-        Dapur d = dapurRepo.findById(dapurId)
+        Dapur d = dapurRepo.findForUpdate(dapurId)
                 .orElseThrow(() -> new NoSuchElementException("Dapur " + dapurId + " tidak ditemukan"));
+        if (!"AKTIF".equals(d.getStatus())) {
+            throw new IllegalStateException("Dapur nonaktif tidak dapat dipilih untuk jadwal baru");
+        }
         LocalDate date = LocalDate.parse(required(r, "tanggalDistribusi"));
         int total = Integer.parseInt(required(r, "totalPorsiTersedia"));
         if (date.isBefore(WaktuDistribusi.hariIni()))
@@ -53,27 +59,46 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
 
     public JadwalResponseDTO get(String id) { return dto(getEntity(id), true); }
 
-    public List<JadwalResponseDTO> list() {
-        return repo.findAll().stream().map(j -> dto(j, false)).toList();
-    }
-
-    public List<JadwalResponseDTO> list(String status, LocalDate tanggal) {
-        return repo.findAll().stream()
-                .filter(j -> status == null || j.getStatus().equalsIgnoreCase(status))
-                .filter(j -> tanggal == null || tanggal.equals(j.getTanggalDistribusi()))
-                .map(j -> dto(j, false)).toList();
+    @Transactional(readOnly = true)
+    public List<JadwalResponseDTO> list(String status, String dapurId, LocalDate tanggal, LocalDate dari,
+            LocalDate sampai, String q) {
+        if (dari != null && sampai != null && dari.isAfter(sampai)) {
+            throw new IllegalArgumentException("Tanggal dari tidak boleh setelah tanggal sampai");
+        }
+        String query = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        List<JadwalDistribusi> items = repo.findAll((root, specificationQuery, cb) -> {
+            List<Predicate> filters = new ArrayList<>();
+            var date = root.<LocalDate>get("tanggalDistribusi");
+            if (status != null && !status.isBlank()) filters.add(cb.equal(cb.upper(root.get("status")), status.toUpperCase(Locale.ROOT)));
+            if (dapurId != null && !dapurId.isBlank()) filters.add(cb.equal(root.get("dapur").get("id"), dapurId));
+            if (tanggal != null) filters.add(cb.equal(date, tanggal));
+            if (dari != null) filters.add(cb.greaterThanOrEqualTo(date, dari));
+            if (sampai != null) filters.add(cb.lessThanOrEqualTo(date, sampai));
+            if (!query.isEmpty()) {
+                filters.add(cb.or(cb.gt(cb.locate(cb.lower(root.get("id")), query), 0),
+                        cb.gt(cb.locate(cb.lower(root.get("dapur").get("namaDapur")), query), 0)));
+            }
+            return cb.and(filters.toArray(Predicate[]::new));
+        }, Sort.by(Sort.Order.desc("tanggalDistribusi"), Sort.Order.asc("id")));
+        if (items.isEmpty()) return List.of();
+        var counts = pengirimanRepo.hitungSekolahTeralokasi(items.stream().map(JadwalDistribusi::getId).toList()).stream()
+                .collect(Collectors.toMap(PengirimanRepository.JumlahSekolah::getJadwalId,
+                        PengirimanRepository.JumlahSekolah::getJumlah));
+        return items.stream().map(j -> dto(j, List.of(), List.of(), counts.getOrDefault(j.getId(), 0L))).toList();
     }
 
     public JadwalResponseDTO update(Map<String, Object> r) {
         JadwalDistribusi j = getEntity(required(r, "id"));
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal berstatus Draf yang dapat diubah");
-int n = Integer.parseInt(required(r, "totalPorsiTersedia"));
-if (n < 1)
-    throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
-if (n < j.getTotalPorsiDialokasikan())
+        int n = Integer.parseInt(required(r, "totalPorsiTersedia"));
+        if (n < 1)
+            throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
+        if (n < j.getTotalPorsiDialokasikan())
             throw new IllegalArgumentException("Total porsi tersedia tidak dapat kurang dari porsi yang dialokasikan");
-        if (n > j.getDapur().getKapasitasProduksiHarian())
+        Dapur dapur = dapurRepo.findForUpdate(j.getDapur().getId())
+                .orElseThrow(() -> new NoSuchElementException("Dapur tidak ditemukan"));
+        if (n > dapur.getKapasitasProduksiHarian())
             throw new IllegalStateException("Total porsi melebihi kapasitas produksi dapur");
         j.setTotalPorsiTersedia(n);
         j.setUpdatedAt(WaktuDistribusi.now());
@@ -84,14 +109,16 @@ if (n < j.getTotalPorsiDialokasikan())
         JadwalDistribusi j = getEntity(id);
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal Draf yang dapat difinalisasi");
-        List<Sekolah> active = sekolahRepo.findByDapurIdAndStatus(j.getDapur().getId(), "AKTIF");
-        if (active.isEmpty())
-            throw new IllegalStateException("Jadwal tidak dapat difinalisasi karena belum ada sekolah aktif");
-        if (pengirimanRepo.findByJadwalIdAndStatusNot(id, "DIBATALKAN").isEmpty())
+        var alokasi = pengirimanRepo.findByJadwalIdAndStatusNot(id, "DIBATALKAN");
+        var belum = sekolahBelumDialokasikan(j, alokasi);
+        if (!belum.isEmpty()) {
+            String daftar = belum.stream().map(s -> s.namaSekolah() + " (" + s.id() + ")")
+                    .collect(Collectors.joining(", "));
+            throw new IllegalStateException("Sekolah belum dialokasikan: " + daftar);
+        }
+        if (alokasi.isEmpty()) {
             throw new IllegalStateException("Jadwal harus memiliki minimal satu alokasi sebelum finalisasi");
-        for (Sekolah s : active)
-            if (!pengirimanRepo.existsByJadwalIdAndSekolahIdAndStatusNot(id, s.getId(), "DIBATALKAN"))
-                throw new IllegalStateException("Semua sekolah aktif harus dialokasikan sebelum finalisasi");
+        }
         j.setStatus("FINAL");
         j.setUpdatedAt(WaktuDistribusi.now());
         return dto(repo.save(j), false);
@@ -109,7 +136,7 @@ if (n < j.getTotalPorsiDialokasikan())
         OffsetDateTime now = WaktuDistribusi.now();
         for (Pengiriman p : shipments)
             if ("DIJADWALKAN".equals(p.getStatus())) {
-                historyService.recordTransition(p, "DIBATALKAN", "Dibatalkan otomatis karena jadwal dibatalkan", now);
+                historyService.recordSystemTransition(p, "DIBATALKAN", "Dibatalkan otomatis karena jadwal dibatalkan", now);
                 pengirimanRepo.save(p);
             }
         j.setTotalPorsiDialokasikan(0);
@@ -119,15 +146,38 @@ if (n < j.getTotalPorsiDialokasikan())
         return dto(repo.save(j), false);
     }
 
-    private JadwalResponseDTO dto(JadwalDistribusi j, boolean includeShipments) {
-        List<PengirimanRingkasResponseDTO> items = includeShipments ? pengirimanRepo.findByJadwalId(j.getId()).stream()
-                .map(p -> new PengirimanRingkasResponseDTO(p.getId(), p.getSekolah().getId(),
-                        p.getSekolah().getNamaSekolah(), j.getTanggalDistribusi(), p.getKebutuhanPorsi(),
-                        p.getJumlahPorsiDikirim(), p.getJumlahPorsiDiterima(), p.getStatus())).toList() : List.of();
+    private JadwalResponseDTO dto(JadwalDistribusi jadwal, boolean detail) {
+        if (!detail) {
+            var count = pengirimanRepo.hitungSekolahTeralokasi(List.of(jadwal.getId())).stream()
+                    .mapToLong(PengirimanRepository.JumlahSekolah::getJumlah).sum();
+            return dto(jadwal, List.of(), List.of(), count);
+        }
+        List<Pengiriman> pengiriman = pengirimanRepo.findByJadwalId(jadwal.getId());
+        var items = pengiriman.stream().map(p -> new PengirimanRingkasResponseDTO(p.getId(), p.getSekolah().getId(),
+                p.getSekolah().getNamaSekolah(), jadwal.getTanggalDistribusi(), p.getKebutuhanPorsi(),
+                p.getJumlahPorsiDikirim(), p.getJumlahPorsiDiterima(), p.getStatus())).toList();
+        long count = pengiriman.stream().filter(p -> !"DIBATALKAN".equals(p.getStatus()))
+                .map(p -> p.getSekolah().getId()).distinct().count();
+        return dto(jadwal, items, sekolahBelumDialokasikan(jadwal, pengiriman), count);
+    }
+
+    private List<JadwalResponseDTO.SekolahBelumDialokasikan> sekolahBelumDialokasikan(
+            JadwalDistribusi jadwal, List<Pengiriman> pengiriman) {
+        Set<String> teralokasi = pengiriman.stream().filter(p -> !"DIBATALKAN".equals(p.getStatus()))
+                .map(p -> p.getSekolah().getId()).collect(Collectors.toSet());
+        return sekolahRepo.findByDapurIdAndStatus(jadwal.getDapur().getId(), "AKTIF").stream()
+                .filter(s -> s.getKebutuhanPorsiHarian() != null && !teralokasi.contains(s.getId()))
+                .sorted(Comparator.comparing(Sekolah::getNamaSekolah).thenComparing(Sekolah::getId))
+                .map(s -> new JadwalResponseDTO.SekolahBelumDialokasikan(s.getId(), s.getNamaSekolah()))
+                .toList();
+    }
+
+    private JadwalResponseDTO dto(JadwalDistribusi j, List<PengirimanRingkasResponseDTO> items,
+            List<JadwalResponseDTO.SekolahBelumDialokasikan> belum, long count) {
         return new JadwalResponseDTO(j.getId(), j.getDapur().getId(), j.getDapur().getNamaDapur(),
                 j.getTanggalDistribusi(), j.getTotalPorsiTersedia(), j.getTotalPorsiDialokasikan(),
                 j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan(), j.getStatus(), j.getAlasanPembatalan(),
-                WaktuDistribusi.wib(j.getCreatedAt()), WaktuDistribusi.wib(j.getUpdatedAt()), items);
+                WaktuDistribusi.wib(j.getCreatedAt()), WaktuDistribusi.wib(j.getUpdatedAt()), items, count, belum);
     }
 
     private String required(Map<String, Object> m, String k) {

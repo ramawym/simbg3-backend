@@ -5,6 +5,7 @@ import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import apap.ti._6.simbg_2406426012_be.dto.response.GenerateAlokasiResponseDTO;
 import apap.ti._6.simbg_2406426012_be.service.JadwalDistribusiService;
 import apap.ti._6.simbg_2406426012_be.service.PengirimanService;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -56,7 +57,11 @@ public class JadwalController {
 
     @GetMapping
     public BaseResponseDTO<?> list(@RequestParam(required = false) String status,
-            @RequestParam(required = false) LocalDate tanggal) {
-        return BaseResponseDTO.of(200, "Success", service.list(status, tanggal));
+            @RequestParam(required = false) String dapurId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate tanggal,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dari,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate sampai,
+            @RequestParam(required = false) String q) {
+        return BaseResponseDTO.of(200, "Success", service.list(status, dapurId, tanggal, dari, sampai, q));
     }
 }

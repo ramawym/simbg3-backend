@@ -4,6 +4,8 @@ import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
+import jakarta.persistence.criteria.Predicate;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
@@ -242,8 +244,19 @@ public class PengirimanServiceImpl implements PengirimanService {
         return view(shipment(id));
     }
 
-    public List<PengirimanResponseDTO> list() {
-        return pr.findAll().stream().map(this::view).toList();
+    @Transactional(readOnly = true)
+    public List<PengirimanResponseDTO> list(String status, String dapurId, String q) {
+        String query = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        return pr.findAll((root, specificationQuery, cb) -> {
+            List<Predicate> filters = new ArrayList<>();
+            if (status != null && !status.isBlank()) filters.add(cb.equal(cb.upper(root.get("status")), status.toUpperCase(Locale.ROOT)));
+            if (dapurId != null && !dapurId.isBlank()) filters.add(cb.equal(root.get("jadwal").get("dapur").get("id"), dapurId));
+            if (!query.isEmpty()) {
+                filters.add(cb.or(cb.gt(cb.locate(cb.lower(root.get("id")), query), 0),
+                        cb.gt(cb.locate(cb.lower(root.get("sekolah").get("namaSekolah")), query), 0)));
+            }
+            return cb.and(filters.toArray(Predicate[]::new));
+        }, Sort.by(Sort.Order.desc("jadwal.tanggalDistribusi"), Sort.Order.asc("id"))).stream().map(this::view).toList();
     }
 
     public AntrianKonfirmasiResponseDTO queue() {
@@ -274,13 +287,19 @@ public class PengirimanServiceImpl implements PengirimanService {
         Long durasi = statusAkhir && p.getWaktuBerangkat() != null && p.getWaktuDiterima() != null
                 ? Duration.between(p.getWaktuBerangkat(), p.getWaktuDiterima()).toMinutes()
                 : null;
-        return new PengirimanResponseDTO(p.getId(), p.getJadwal().getId(), p.getSekolah().getId(),
-                p.getKurir() == null ? null : p.getKurir().getId(), p.getKebutuhanPorsi(), p.getJumlahPorsiDikirim(),
+        JadwalDistribusi jadwal = p.getJadwal();
+        Sekolah sekolah = p.getSekolah();
+        Kurir kurir = p.getKurir();
+        return new PengirimanResponseDTO(p.getId(), jadwal.getId(), sekolah.getId(),
+                kurir == null ? null : kurir.getId(), p.getKebutuhanPorsi(), p.getJumlahPorsiDikirim(),
                 p.getStatus(), p.getKodeKonfirmasi(), WaktuDistribusi.wib(p.getWaktuBerangkat()),
-                WaktuDistribusi.wib(p.getBatasWaktuTiba()), p.getJumlahPorsiDiterima(), p.getKondisiPenerimaan(),
+                WaktuDistribusi.wib(p.getBatasWaktuTiba()), statusAkhir ? PorsiDistribusi.diterima(p) : null, p.getKondisiPenerimaan(),
                 p.getNamaPenerimaSekolah(), p.getCatatanPenerimaan(), WaktuDistribusi.wib(p.getCreatedAt()),
                 WaktuDistribusi.wib(p.getUpdatedAt()), history, WaktuDistribusi.wib(p.getWaktuDiterima()),
-                statusAkhir ? PorsiDistribusi.terbuang(p) : null, durasi);
+                statusAkhir ? PorsiDistribusi.terbuang(p) : null, durasi, jadwal.getDapur().getId(),
+                jadwal.getDapur().getNamaDapur(), sekolah.getNamaSekolah(), jadwal.getTanggalDistribusi(),
+                jadwal.getStatus(), sekolah.getAlamat(), sekolah.getNamaKontak(), sekolah.getTeleponKontak(),
+                kurir == null ? null : kurir.getNama(), kurir == null ? null : kurir.getPlatNomor());
     }
 
     public BerandaResponseDTO dashboard() {

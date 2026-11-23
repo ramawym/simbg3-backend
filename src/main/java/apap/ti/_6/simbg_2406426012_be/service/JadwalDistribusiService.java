@@ -1,6 +1,7 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
 import apap.ti._6.simbg_2406426012_be.dto.response.JadwalResponseDTO;
+import java.time.LocalDate;
 import java.util.*;
 
 public interface JadwalDistribusiService {
@@ -10,9 +11,7 @@ public interface JadwalDistribusiService {
 
     JadwalResponseDTO get(String id);
 
-    List<JadwalResponseDTO> list();
-
-    List<JadwalResponseDTO> list(String status, java.time.LocalDate tanggal);
+    List<JadwalResponseDTO> list(String status, String dapurId, LocalDate tanggal, LocalDate dari, LocalDate sampai, String q);
 
     JadwalResponseDTO finalizePlan(String id);
 

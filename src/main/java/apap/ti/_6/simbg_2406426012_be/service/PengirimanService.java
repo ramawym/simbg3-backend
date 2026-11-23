@@ -12,7 +12,7 @@ public interface PengirimanService {
 
     PengirimanResponseDTO get(String id);
 
-    List<PengirimanResponseDTO> list();
+    List<PengirimanResponseDTO> list(String status, String dapurId, String q);
 
     PengirimanResponseDTO depart(Map<String, Object> r);
 

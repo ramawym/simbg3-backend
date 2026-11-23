@@ -16,8 +16,9 @@ public class PengirimanController {
     }
 
     @GetMapping
-    public BaseResponseDTO<?> list() {
-        return BaseResponseDTO.of(200, "Success", service.list());
+    public BaseResponseDTO<?> list(@RequestParam(required = false) String status,
+            @RequestParam(required = false) String dapurId, @RequestParam(required = false) String q) {
+        return BaseResponseDTO.of(200, "Success", service.list(status, dapurId, q));
     }
 
     @GetMapping("/{id}")
