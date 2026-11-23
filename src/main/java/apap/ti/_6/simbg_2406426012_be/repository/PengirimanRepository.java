@@ -7,6 +7,9 @@ import java.time.LocalDate;
 import java.util.*;
 
 public interface PengirimanRepository extends JpaRepository<Pengiriman, String>, JpaSpecificationExecutor<Pengiriman> {
+    @org.springframework.data.jpa.repository.Query("select p.jadwal.id from Pengiriman p where p.id = :id")
+    Optional<String> findJadwalIdByPengirimanId(@org.springframework.data.repository.query.Param("id") String id);
+
     List<Pengiriman> findBySekolahId(String id);
 
     List<Pengiriman> findByJadwalId(String id);

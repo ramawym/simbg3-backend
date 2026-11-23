@@ -6,6 +6,7 @@ import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
@@ -22,16 +23,18 @@ public class PengirimanServiceImpl implements PengirimanService {
     private final KurirRepository kr;
     private final RiwayatStatusPengirimanRepository hr;
     private final RiwayatStatusPengirimanService historyService;
+    private final JdbcTemplate jdbc;
     private final SecureRandom random = new SecureRandom();
 
     public PengirimanServiceImpl(PengirimanRepository p, JadwalDistribusiRepository j, SekolahRepository s,
-            KurirRepository k, RiwayatStatusPengirimanRepository h, RiwayatStatusPengirimanService hs) {
+            KurirRepository k, RiwayatStatusPengirimanRepository h, RiwayatStatusPengirimanService hs, JdbcTemplate jdbc) {
         pr = p;
         jr = j;
         sr = s;
         kr = k;
         hr = h;
         historyService = hs;
+        this.jdbc = jdbc;
     }
 
     private String req(Map<String, Object> m, String k) {
@@ -41,12 +44,24 @@ public class PengirimanServiceImpl implements PengirimanService {
         return v.toString();
     }
 
-    private String id(String prefix, long n) {
-        return prefix + "%04d".formatted(n + 1);
+    private String nextPengirimanId() {
+        String id;
+        do {
+            long number = jdbc.queryForObject("select nextval('pengiriman_id_seq')", Long.class);
+            id = "PGR%04d".formatted(number);
+        } while (pr.existsById(id));
+        return id;
     }
 
-    private JadwalDistribusi jadwal(String id) {
-        return jr.findById(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+    private JadwalDistribusi jadwalForUpdate(String id) {
+        return jr.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+    }
+
+    private Pengiriman shipmentForUpdate(String id) {
+        String jadwalId = pr.findJadwalIdByPengirimanId(id)
+                .orElseThrow(() -> new NoSuchElementException("Pengiriman " + id + " tidak ditemukan"));
+        jadwalForUpdate(jadwalId);
+        return shipment(id);
     }
 
     private Pengiriman shipment(String id) {
@@ -54,22 +69,32 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO create(Map<String, Object> r) {
-        JadwalDistribusi j = jadwal(req(r, "jadwalId"));
-        Sekolah s = sr.findById(req(r, "sekolahId"))
-                .orElseThrow(() -> new NoSuchElementException("Sekolah tidak ditemukan"));
+        JadwalDistribusi j = jadwalForUpdate(req(r, "jadwalId"));
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Alokasi hanya dapat ditambahkan pada jadwal Draf");
-        if (!"AKTIF".equals(s.getStatus()) || !s.getDapur().getId().equals(j.getDapur().getId()))
-            throw new IllegalArgumentException("Sekolah harus aktif dan dilayani dapur jadwal");
+        Sekolah s = sr.findById(req(r, "sekolahId"))
+                .orElseThrow(() -> new NoSuchElementException("Sekolah tidak ditemukan"));
+        if (!layakDialokasikan(j, s))
+            throw new IllegalStateException("Sekolah harus aktif, dilayani dapur jadwal, dan memiliki kebutuhan porsi");
         if (pr.existsByJadwalIdAndSekolahIdAndStatusNot(j.getId(), s.getId(), "DIBATALKAN"))
             throw new IllegalStateException("Sekolah sudah dialokasikan pada jadwal ini");
         int amount = Integer.parseInt(req(r, "jumlahPorsiDikirim"));
         if (amount < s.getKebutuhanPorsiHarian())
             throw new IllegalArgumentException("Jumlah porsi dikirim tidak boleh kurang dari kebutuhan sekolah");
-        if (j.getTotalPorsiDialokasikan() + amount > j.getTotalPorsiTersedia())
+        if (amount > j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan())
             throw new IllegalStateException("Alokasi melebihi sisa porsi jadwal");
+        return buatAlokasi(j, s, amount);
+    }
+
+    private boolean layakDialokasikan(JadwalDistribusi jadwal, Sekolah sekolah) {
+        return "AKTIF".equals(sekolah.getStatus()) && sekolah.getDapur() != null
+                && jadwal.getDapur().getId().equals(sekolah.getDapur().getId())
+                && sekolah.getKebutuhanPorsiHarian() != null && sekolah.getKebutuhanPorsiHarian() > 0;
+    }
+
+    private PengirimanResponseDTO buatAlokasi(JadwalDistribusi j, Sekolah s, int amount) {
         OffsetDateTime now = WaktuDistribusi.now();
-        Pengiriman p = new Pengiriman(id("PGR", pr.count()), j, s, null, s.getKebutuhanPorsiHarian(), amount,
+        Pengiriman p = new Pengiriman(nextPengirimanId(), j, s, null, s.getKebutuhanPorsiHarian(), amount,
                 "DIJADWALKAN", null, null, null, null, null, null, null, now, now, null);
         p = pr.save(p);
         historyService.recordInitial(p, now);
@@ -80,14 +105,14 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO update(Map<String, Object> r) {
-        Pengiriman p = shipment(req(r, "id"));
+        Pengiriman p = shipmentForUpdate(req(r, "id"));
         if (!"DRAF".equals(p.getJadwal().getStatus()) || !"DIJADWALKAN".equals(p.getStatus()))
             throw new IllegalStateException("Alokasi hanya dapat diubah pada jadwal Draf dan status Dijadwalkan");
         int n = Integer.parseInt(req(r, "jumlahPorsiDikirim"));
         if (n < p.getKebutuhanPorsi())
             throw new IllegalArgumentException("Jumlah porsi dikirim kurang dari snapshot kebutuhan");
         int diff = n - p.getJumlahPorsiDikirim();
-        if (p.getJadwal().getTotalPorsiDialokasikan() + diff > p.getJadwal().getTotalPorsiTersedia())
+        if (diff > p.getJadwal().getTotalPorsiTersedia() - p.getJadwal().getTotalPorsiDialokasikan())
             throw new IllegalStateException("Alokasi melebihi sisa porsi jadwal");
         p.getJadwal().setTotalPorsiDialokasikan(p.getJadwal().getTotalPorsiDialokasikan() + diff);
         p.setJumlahPorsiDikirim(n);
@@ -98,7 +123,7 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO cancel(String id) {
-        Pengiriman p = shipment(id);
+        Pengiriman p = shipmentForUpdate(id);
         if (!"DIJADWALKAN".equals(p.getStatus()) || !"DRAF".equals(p.getJadwal().getStatus()))
             throw new IllegalStateException("Alokasi tidak dapat dibatalkan");
         OffsetDateTime now = WaktuDistribusi.now();
@@ -109,27 +134,26 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public GenerateAlokasiResponseDTO generate(String jid) {
-        JadwalDistribusi j = jadwal(jid);
+        JadwalDistribusi j = jadwalForUpdate(jid);
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Generate alokasi hanya tersedia untuk jadwal Draf");
         List<Sekolah> targets = sr.findByDapurIdAndStatus(j.getDapur().getId(), "AKTIF").stream()
-                .filter(s -> !pr.existsByJadwalIdAndSekolahIdAndStatusNot(jid, s.getId(), "DIBATALKAN")).toList();
+                .filter(s -> layakDialokasikan(j, s))
+                .filter(s -> !pr.existsByJadwalIdAndSekolahIdAndStatusNot(jid, s.getId(), "DIBATALKAN"))
+                .toList();
         if (targets.isEmpty())
             return new GenerateAlokasiResponseDTO("Tidak ada sekolah aktif yang perlu dialokasikan", List.of());
-        int needed = targets.stream().mapToInt(Sekolah::getKebutuhanPorsiHarian).sum(),
-                remaining = j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan();
+        long needed = targets.stream().mapToLong(Sekolah::getKebutuhanPorsiHarian).sum();
+        int remaining = j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan();
         if (needed > remaining)
             throw new IllegalStateException(
                     "Kebutuhan alokasi melebihi sisa jadwal sebanyak " + (needed - remaining) + " porsi");
-        List<PengirimanResponseDTO> out = new ArrayList<>();
-        for (Sekolah s : targets)
-            out.add(create(Map.of("jadwalId", jid, "sekolahId", s.getId(), "jumlahPorsiDikirim",
-                    s.getKebutuhanPorsiHarian())));
-        return new GenerateAlokasiResponseDTO("Alokasi otomatis berhasil dibuat", out);
+        var hasil = targets.stream().map(s -> buatAlokasi(j, s, s.getKebutuhanPorsiHarian())).toList();
+        return new GenerateAlokasiResponseDTO("Alokasi otomatis berhasil dibuat", hasil);
     }
 
     public PengirimanResponseDTO depart(Map<String, Object> r) {
-        Pengiriman p = shipment(req(r, "id"));
+        Pengiriman p = shipmentForUpdate(req(r, "id"));
         if (!"DIJADWALKAN".equals(p.getStatus()) || !"FINAL".equals(p.getJadwal().getStatus()))
             throw new IllegalStateException("Pengiriman hanya dapat diberangkatkan dari jadwal Final");
         Kurir k = kr.findById(req(r, "kurirId")).orElseThrow(() -> new NoSuchElementException("Kurir tidak ditemukan"));
@@ -153,7 +177,7 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO fail(Map<String, Object> r) {
-        Pengiriman p = shipment(req(r, "id"));
+        Pengiriman p = shipmentForUpdate(req(r, "id"));
         if (!"DALAM_PERJALANAN".equals(p.getStatus()))
             throw new IllegalStateException("Hanya pengiriman Dalam Perjalanan dapat ditandai Gagal");
         OffsetDateTime now = WaktuDistribusi.now();
@@ -167,11 +191,11 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public KonfirmasiRingkasResponseDTO checkConfirmation(Map<String, Object> r) {
-        return summary(pengirimanUntukKonfirmasi(r));
+        return summary(pengirimanUntukKonfirmasi(r, false));
     }
 
     public PengirimanResponseDTO confirm(Map<String, Object> r) {
-        Pengiriman p = pengirimanUntukKonfirmasi(r);
+        Pengiriman p = pengirimanUntukKonfirmasi(r, true);
         OffsetDateTime received = WaktuDistribusi.wib(OffsetDateTime.parse(req(r, "waktuDiterima")));
         if (received.isBefore(p.getWaktuBerangkat()))
             throw new IllegalArgumentException("Waktu diterima tidak boleh lebih awal daripada waktu berangkat");
@@ -219,9 +243,14 @@ public class PengirimanServiceImpl implements PengirimanService {
         return view(p);
     }
 
-    private Pengiriman pengirimanUntukKonfirmasi(Map<String, Object> request) {
+    private Pengiriman pengirimanUntukKonfirmasi(Map<String, Object> request, boolean simpan) {
         String id = req(request, "id");
         String kode = req(request, "kodeKonfirmasi").strip();
+        if (simpan) {
+            String jadwalId = pr.findJadwalIdByPengirimanId(id)
+                    .orElseThrow(() -> new IllegalArgumentException("ID atau kode konfirmasi tidak valid"));
+            jadwalForUpdate(jadwalId);
+        }
         Pengiriman pengiriman = pr.findById(id)
                 .filter(p -> kode.equalsIgnoreCase(p.getKodeKonfirmasi()))
                 .orElseThrow(() -> new IllegalArgumentException("ID atau kode konfirmasi tidak valid"));

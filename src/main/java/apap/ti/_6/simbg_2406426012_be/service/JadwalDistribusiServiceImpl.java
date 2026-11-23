@@ -53,6 +53,10 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
                 new JadwalDistribusi("JDL%04d".formatted(repo.count() + 1), d, date, total, 0, "DRAF", null, now, now)), false);
     }
 
+    private JadwalDistribusi getForUpdate(String id) {
+        return repo.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+    }
+
     private JadwalDistribusi getEntity(String id) {
         return repo.findById(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
     }
@@ -88,7 +92,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
     }
 
     public JadwalResponseDTO update(Map<String, Object> r) {
-        JadwalDistribusi j = getEntity(required(r, "id"));
+        JadwalDistribusi j = getForUpdate(required(r, "id"));
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal berstatus Draf yang dapat diubah");
         int n = Integer.parseInt(required(r, "totalPorsiTersedia"));
@@ -106,7 +110,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
     }
 
     public JadwalResponseDTO finalizePlan(String id) {
-        JadwalDistribusi j = getEntity(id);
+        JadwalDistribusi j = getForUpdate(id);
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal Draf yang dapat difinalisasi");
         var alokasi = pengirimanRepo.findByJadwalIdAndStatusNot(id, "DIBATALKAN");
@@ -125,7 +129,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
     }
 
     public JadwalResponseDTO cancel(Map<String, Object> r) {
-        JadwalDistribusi j = getEntity(required(r, "id"));
+        JadwalDistribusi j = getForUpdate(required(r, "id"));
         if (!List.of("DRAF", "FINAL").contains(j.getStatus()))
             throw new IllegalStateException("Jadwal tidak dapat dibatalkan pada status " + j.getStatus());
         String alasan = required(r, "alasanPembatalan");
