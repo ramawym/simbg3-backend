@@ -7,12 +7,15 @@ import apap.ti._6.simbg_2406426012_be.repository.DapurRepository;
 import apap.ti._6.simbg_2406426012_be.repository.JadwalDistribusiRepository;
 import apap.ti._6.simbg_2406426012_be.repository.PengirimanRepository;
 import apap.ti._6.simbg_2406426012_be.repository.SekolahRepository;
+import apap.ti._6.simbg_2406426012_be.service.MenuClient;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,16 +25,19 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.http.HttpHeaders.AUTHORIZATION;
+import static apap.ti._6.simbg_2406426012_be.EndpointDistribusiKelompokTests.token;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {
+@SpringBootTest(useMainMethod = SpringBootTest.UseMainMethod.ALWAYS, properties = {
         "spring.datasource.url=jdbc:h2:mem:mbg3-tests;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "spring.jpa.show-sql=false",
-        "API_KEY=local-test-key"
+        "API_KEY=local-test-key",
+        "JWT_SECRET=" + EndpointDistribusiKelompokTests.SECRET
 })
 @ActiveProfiles("mbg3-local")
 @AutoConfigureMockMvc
@@ -47,6 +53,12 @@ class Simbg2406426012BeApplicationTests {
     @Autowired JadwalDistribusiRepository jadwal;
     @Autowired PengirimanRepository pengiriman;
     @Autowired SekolahRepository sekolah;
+    @MockitoBean MenuClient menu;
+
+    @BeforeEach
+    void menuDisetujui() {
+        EndpointDistribusiKelompokTests.siapkanMenu(menu);
+    }
 
     @Test
     void daftarDapurInternalMenolakKeyKosongDanSalah() throws Exception {
@@ -104,13 +116,13 @@ class Simbg2406426012BeApplicationTests {
         }
         mvc.perform(post("/konfirmasi/cek").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNotFound());
-        mvc.perform(get("/api/home")).andExpect(status().isOk()).andExpect(jsonPath("$.data.jadwalHariIni").isNumber());
+        mvc.perform(get("/api/home").header(AUTHORIZATION, token("ADMIN", ""))).andExpect(status().isOk()).andExpect(jsonPath("$.data.jadwalHariIni").isNumber());
     }
 
     @Test
     void kapasitasDapurTidakBolehTurunDiBawahJadwalAktif() throws Exception {
         var rencana = buatJadwal(500);
-        mvc.perform(put("/api/dapur/update").contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(put("/api/dapur/update").header(AUTHORIZATION, token("ADMIN", "")).contentType(MediaType.APPLICATION_JSON).content("""
                 {"id":"DPR0001","namaDapur":"Dapur Bogor","alamat":"Bogor","wilayah":"Bogor",
                  "kapasitasProduksiHarian":499,"namaPenanggungJawab":"Petugas","telepon":"021123"}
                 """))
@@ -121,8 +133,20 @@ class Simbg2406426012BeApplicationTests {
     @Test
     void finalisasiMenjelaskanSekolahYangBelumDialokasikan() throws Exception {
         var rencana = buatJadwal(500);
-        buatSekolah("SKL9011", rencana.getDapur(), 100, "AKTIF");
-        mvc.perform(put("/api/jadwal/{id}/finalisasi", rencana.getId()))
+        var belum = buatSekolah("SKL9011", rencana.getDapur(), 100, "AKTIF");
+        buatSekolah("SKL9012", rencana.getDapur(), 100, "AKTIF");
+        buatSekolah("SKL9013", rencana.getDapur(), null, "AKTIF");
+        buatSekolah("SKL9014", null, null, "AKTIF");
+        mvc.perform(post("/api/pengiriman/create").header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001"))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"jadwalId":"JDL9001","sekolahId":"SKL9012","jumlahPorsiDikirim":100}
+                                """))
+                .andExpect(status().isCreated());
+        mvc.perform(get("/api/jadwal/{id}", rencana.getId()).header(AUTHORIZATION, token("ADMIN", "")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.sekolahBelumDialokasikan.length()").value(1))
+                .andExpect(jsonPath("$.data.sekolahBelumDialokasikan[0].id").value(belum.getId()));
+        mvc.perform(put("/api/jadwal/{id}/finalisasi", rencana.getId()).header(AUTHORIZATION, token("KEPALA_SPPG", "DPR0001")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Sekolah belum dialokasikan: Sekolah SKL9011 (SKL9011)"));
         assertEquals("DRAF", rencana.getStatus());
@@ -132,7 +156,7 @@ class Simbg2406426012BeApplicationTests {
     void alokasiManualMenolakSekolahNonaktifDengan409() throws Exception {
         var rencana = buatJadwal(500);
         var target = buatSekolah("SKL9011", rencana.getDapur(), 100, "NONAKTIF");
-        mvc.perform(post("/api/pengiriman/create").contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(post("/api/pengiriman/create").header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")).contentType(MediaType.APPLICATION_JSON).content("""
                 {"jadwalId":"JDL9001","sekolahId":"SKL9011","jumlahPorsiDikirim":100}
                 """))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.status").value(409));
@@ -144,7 +168,7 @@ class Simbg2406426012BeApplicationTests {
     void alokasiManualMenolakSekolahDapurLainDengan409() throws Exception {
         buatJadwal(500);
         buatSekolah("SKL9011", dapur.findById("DPR0002").orElseThrow(), 100, "AKTIF");
-        mvc.perform(post("/api/pengiriman/create").contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(post("/api/pengiriman/create").header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")).contentType(MediaType.APPLICATION_JSON).content("""
                 {"jadwalId":"JDL9001","sekolahId":"SKL9011","jumlahPorsiDikirim":100}
                 """))
                 .andExpect(status().isConflict());
@@ -155,16 +179,31 @@ class Simbg2406426012BeApplicationTests {
         var rencana = buatJadwal(500);
         var belumKonfigurasi = buatSekolah("SKL9011", rencana.getDapur(), null, "AKTIF");
         var siap = buatSekolah("SKL9012", rencana.getDapur(), 100, "AKTIF");
-        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()))
+        var tanpaDapur = buatSekolah("SKL9013", null, 100, "AKTIF");
+        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()).header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.pengiriman.length()").value(1))
                 .andExpect(jsonPath("$.data.pengiriman[0].sekolahId").value(siap.getId()))
                 .andExpect(jsonPath("$.data.pengiriman[0].status").value("DIJADWALKAN"));
         assertEquals(100, rencana.getTotalPorsiDialokasikan());
         assertEquals(List.of(), pengiriman.findBySekolahId(belumKonfigurasi.getId()));
-        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()))
+        assertEquals(List.of(), pengiriman.findBySekolahId(tanpaDapur.getId()));
+        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()).header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.pengiriman").isEmpty());
         assertEquals(100, rencana.getTotalPorsiDialokasikan());
+    }
+
+    @Test
+    void perubahanKonfigurasiTidakMenimpaIdentitasReplika() throws Exception {
+        var s = buatSekolah("SKL9011", null, null, "AKTIF");
+        mvc.perform(put("/api/sekolah/update").header(AUTHORIZATION, token("ADMIN", ""))
+                        .contentType(MediaType.APPLICATION_JSON).content("""
+                                {"id":"SKL9011","jenjang":"TIDAK_VALID","namaKontak":"Kontak Baru"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.jenjang").value("SD"))
+                .andExpect(jsonPath("$.data.namaKontak").value("Kontak Baru"));
+        assertEquals("SD", s.getJenjang());
     }
 
     @Test
@@ -172,7 +211,7 @@ class Simbg2406426012BeApplicationTests {
         var rencana = buatJadwal(150);
         buatSekolah("SKL9011", rencana.getDapur(), 100, "AKTIF");
         buatSekolah("SKL9012", rencana.getDapur(), 100, "AKTIF");
-        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()))
+        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()).header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("Kebutuhan alokasi melebihi sisa jadwal sebanyak 50 porsi"));
         assertEquals(0, rencana.getTotalPorsiDialokasikan());
@@ -183,16 +222,17 @@ class Simbg2406426012BeApplicationTests {
     void gagalMengakhiriJadwalDanTetapMenghitungAlokasi() throws Exception {
         var rencana = buatJadwal(500);
         buatSekolah("SKL9011", rencana.getDapur(), 100, "AKTIF");
-        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId())).andExpect(status().isCreated());
+        buatSekolah("SKL9012", rencana.getDapur(), null, "AKTIF");
+        mvc.perform(post("/api/jadwal/{id}/generate-alokasi", rencana.getId()).header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001"))).andExpect(status().isCreated());
         String pengirimanId = pengiriman.findByJadwalId(rencana.getId()).getFirst().getId();
-        mvc.perform(put("/api/jadwal/{id}/finalisasi", rencana.getId())).andExpect(status().isOk());
-        mvc.perform(put("/api/pengiriman/berangkat").contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(put("/api/jadwal/{id}/finalisasi", rencana.getId()).header(AUTHORIZATION, token("KEPALA_SPPG", "DPR0001"))).andExpect(status().isOk());
+        mvc.perform(put("/api/pengiriman/berangkat").header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")).contentType(MediaType.APPLICATION_JSON).content("""
                 {"id":"%s","kurirId":"KR0001","waktuBerangkat":"2026-11-23T10:00:00+07:00"}
                 """.formatted(pengirimanId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.status").value("DALAM_PERJALANAN"))
                 .andExpect(jsonPath("$.data.batasWaktuTiba").value("2026-11-23T14:00:00+07:00"));
-        mvc.perform(put("/api/pengiriman/gagal").contentType(MediaType.APPLICATION_JSON).content("""
+        mvc.perform(put("/api/pengiriman/gagal").header(AUTHORIZATION, token("PETUGAS_SPPG", "DPR0001")).contentType(MediaType.APPLICATION_JSON).content("""
                 {"id":"%s","alasan":"Kendaraan mogok"}
                 """.formatted(pengirimanId)))
                 .andExpect(status().isOk())

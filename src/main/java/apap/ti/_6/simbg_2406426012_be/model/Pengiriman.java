@@ -34,4 +34,5 @@ public class Pengiriman {
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
     private OffsetDateTime waktuDiterima;
+    private String menuSiklusId;
 }

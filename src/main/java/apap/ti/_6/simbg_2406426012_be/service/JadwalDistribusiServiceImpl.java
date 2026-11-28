@@ -1,11 +1,13 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi;
 import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.*;
@@ -20,45 +22,134 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
     private final SekolahRepository sekolahRepo;
     private final PengirimanRepository pengirimanRepo;
     private final RiwayatStatusPengirimanService historyService;
+    private final PengirimanService pengirimanService;
+    private final JdbcTemplate jdbc;
+    private final ValidasiMenuDistribusi menu;
+    private final KunciSekolah kunci;
 
     public JadwalDistribusiServiceImpl(JadwalDistribusiRepository r, DapurRepository d, SekolahRepository s,
-            PengirimanRepository p, RiwayatStatusPengirimanService h) {
+            PengirimanRepository p, RiwayatStatusPengirimanService h, PengirimanService pengirimanService,
+            JdbcTemplate jdbc, ValidasiMenuDistribusi menu, KunciSekolah kunci) {
         repo = r;
         dapurRepo = d;
         sekolahRepo = s;
         pengirimanRepo = p;
         historyService = h;
+        this.pengirimanService = pengirimanService;
+        this.jdbc = jdbc;
+        this.menu = menu;
+        this.kunci = kunci;
     }
 
     public JadwalResponseDTO create(Map<String, Object> r) {
+        kunci.aksesPenugasan();
         String dapurId = required(r, "dapurId");
+        LocalDate date = LocalDate.parse(required(r, "tanggalDistribusi"));
+        int total = Integer.parseInt(required(r, "totalPorsiTersedia"));
+        Dapur dapur = dapurUntukJadwal(dapurId);
+        validasiJadwalBaru(dapur, date, total);
+        menu.wajibAdaUntukDapur(dapurId, date);
+        return dto(simpanJadwalBaru(dapur, date, total), false);
+    }
+
+    private Dapur dapurUntukJadwal(String dapurId) {
+        AksesDistribusi.wajibDapur(dapurId);
         Dapur d = dapurRepo.findForUpdate(dapurId)
                 .orElseThrow(() -> new NoSuchElementException("Dapur " + dapurId + " tidak ditemukan"));
         if (!"AKTIF".equals(d.getStatus())) {
             throw new IllegalStateException("Dapur nonaktif tidak dapat dipilih untuk jadwal baru");
         }
-        LocalDate date = LocalDate.parse(required(r, "tanggalDistribusi"));
-        int total = Integer.parseInt(required(r, "totalPorsiTersedia"));
+        return d;
+    }
+
+    private void validasiJadwalBaru(Dapur dapur, LocalDate date, int total) {
+        if (date == null)
+            throw new IllegalArgumentException("tanggalDistribusi wajib diisi");
         if (date.isBefore(WaktuDistribusi.hariIni()))
             throw new IllegalArgumentException("Tanggal distribusi tidak boleh di masa lalu");
         if (total < 1)
             throw new IllegalArgumentException("totalPorsiTersedia harus lebih dari 0");
-        if (total > d.getKapasitasProduksiHarian())
+        if (total > dapur.getKapasitasProduksiHarian())
             throw new IllegalStateException("totalPorsiTersedia " + total
-                    + " melebihi kapasitas produksi harian dapur (" + d.getKapasitasProduksiHarian() + ")");
-        if (repo.existsByDapurIdAndTanggalDistribusiAndStatusNot(dapurId, date, "DIBATALKAN"))
+                    + " melebihi kapasitas produksi harian dapur (" + dapur.getKapasitasProduksiHarian() + ")");
+        if (repo.existsByDapurIdAndTanggalDistribusiAndStatusNot(dapur.getId(), date, "DIBATALKAN"))
             throw new IllegalStateException("Jadwal untuk dapur dan tanggal tersebut sudah ada");
+    }
+
+    private JadwalDistribusi simpanJadwalBaru(Dapur dapur, LocalDate date, int total) {
         OffsetDateTime now = WaktuDistribusi.now();
-        return dto(repo.save(
-                new JadwalDistribusi("JDL%04d".formatted(repo.count() + 1), d, date, total, 0, "DRAF", null, now, now)), false);
+        String id;
+        do {
+            id = "JDL%04d".formatted(jdbc.queryForObject("select nextval('jadwal_distribusi_id_seq')", Long.class));
+        } while (repo.existsById(id));
+        return repo.save(new JadwalDistribusi(id, dapur, date, total, 0, "DRAF", null, now, now));
+    }
+
+    public SalinJadwalResponseDTO salin(String id, LocalDate tanggalDistribusi) {
+        kunci.aksesPenugasan();
+        JadwalDistribusi sumber = getForUpdate(id);
+        Dapur dapur = dapurUntukJadwal(sumber.getDapur().getId());
+        int tersedia = Math.min(sumber.getTotalPorsiTersedia(), dapur.getKapasitasProduksiHarian());
+        validasiJadwalBaru(dapur, tanggalDistribusi, tersedia);
+
+        var dilewati = new ArrayList<SalinJadwalResponseDTO.Dilewati>();
+        var alokasi = new ArrayList<AlokasiSalinan>();
+        var pengirimanSumber = pengirimanRepo.findByJadwalIdAndStatusNot(id, "DIBATALKAN").stream()
+                .sorted(Comparator.comparing(p -> p.getSekolah().getId())).toList();
+        for (Pengiriman pengiriman : pengirimanSumber) {
+            Sekolah sekolah = pengiriman.getSekolah();
+            String alasan = alasanLewati(sekolah, dapur);
+            if (alasan == null) {
+                var menuSiklus = menu.cari(dapur.getId(), tanggalDistribusi, sekolah);
+                if (menuSiklus.isEmpty()) {
+                    dilewati.add(new SalinJadwalResponseDTO.Dilewati(sekolah.getId(), "Tidak ada Menu Siklus DISETUJUI yang sesuai"));
+                    continue;
+                }
+                long cadangan = Math.max(0L, (long) pengiriman.getJumlahPorsiDikirim() - pengiriman.getKebutuhanPorsi());
+                alokasi.add(new AlokasiSalinan(sekolah, sekolah.getKebutuhanPorsiHarian() + cadangan, menuSiklus.get()));
+            } else {
+                dilewati.add(new SalinJadwalResponseDTO.Dilewati(sekolah.getId(), alasan));
+            }
+        }
+        long diperlukan = alokasi.stream().mapToLong(AlokasiSalinan::porsi).sum();
+        if (diperlukan > tersedia) {
+            throw new IllegalStateException("Porsi tersedia kurang sebanyak " + (diperlukan - tersedia) + " porsi");
+        }
+        if (alokasi.isEmpty()) menu.wajibAdaUntukDapur(dapur.getId(), tanggalDistribusi);
+        JadwalDistribusi salinan = simpanJadwalBaru(dapur, tanggalDistribusi, tersedia);
+        var hasil = alokasi.stream().map(item -> {
+            var pengiriman = pengirimanService.buatAlokasi(salinan, item.sekolah(), Math.toIntExact(item.porsi()),
+                    item.menuSiklusId());
+            return new SalinJadwalResponseDTO.Item(pengiriman.id(), pengiriman.sekolahId(),
+                    pengiriman.jumlahPorsiDikirim());
+        }).toList();
+        return new SalinJadwalResponseDTO(salinan.getId(), tanggalDistribusi, salinan.getStatus(), tersedia,
+                salinan.getTotalPorsiDialokasikan(), hasil, dilewati);
+    }
+
+    private record AlokasiSalinan(Sekolah sekolah, long porsi, String menuSiklusId) {}
+
+    private String alasanLewati(Sekolah sekolah, Dapur dapur) {
+        if (!"AKTIF".equals(sekolah.getStatus())) return "Sekolah NONAKTIF";
+        if (sekolah.getDapur() == null || !dapur.getId().equals(sekolah.getDapur().getId())) {
+            return "Sekolah tidak terdaftar pada dapur jadwal";
+        }
+        if (sekolah.getKebutuhanPorsiHarian() == null || sekolah.getKebutuhanPorsiHarian() < 1) {
+            return "Sekolah belum memiliki kebutuhan porsi";
+        }
+        return null;
     }
 
     private JadwalDistribusi getForUpdate(String id) {
-        return repo.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        var jadwal = repo.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        AksesDistribusi.wajibDapur(jadwal.getDapur().getId());
+        return jadwal;
     }
 
     private JadwalDistribusi getEntity(String id) {
-        return repo.findById(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        var jadwal = repo.findById(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        AksesDistribusi.wajibDapur(jadwal.getDapur().getId());
+        return jadwal;
     }
 
     public JadwalResponseDTO get(String id) { return dto(getEntity(id), true); }
@@ -70,11 +161,12 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
             throw new IllegalArgumentException("Tanggal dari tidak boleh setelah tanggal sampai");
         }
         String query = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        String dapurScope = AksesDistribusi.filterDapur(dapurId);
         List<JadwalDistribusi> items = repo.findAll((root, specificationQuery, cb) -> {
             List<Predicate> filters = new ArrayList<>();
             var date = root.<LocalDate>get("tanggalDistribusi");
             if (status != null && !status.isBlank()) filters.add(cb.equal(cb.upper(root.get("status")), status.toUpperCase(Locale.ROOT)));
-            if (dapurId != null && !dapurId.isBlank()) filters.add(cb.equal(root.get("dapur").get("id"), dapurId));
+            if (dapurScope != null && !dapurScope.isBlank()) filters.add(cb.equal(root.get("dapur").get("id"), dapurScope));
             if (tanggal != null) filters.add(cb.equal(date, tanggal));
             if (dari != null) filters.add(cb.greaterThanOrEqualTo(date, dari));
             if (sampai != null) filters.add(cb.lessThanOrEqualTo(date, sampai));
@@ -110,6 +202,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
     }
 
     public JadwalResponseDTO finalizePlan(String id) {
+        kunci.aksesPenugasan();
         JadwalDistribusi j = getForUpdate(id);
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Hanya jadwal Draf yang dapat difinalisasi");
@@ -123,6 +216,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         if (alokasi.isEmpty()) {
             throw new IllegalStateException("Jadwal harus memiliki minimal satu alokasi sebelum finalisasi");
         }
+        menu.validasiFinalisasi(j, alokasi);
         j.setStatus("FINAL");
         j.setUpdatedAt(WaktuDistribusi.now());
         return dto(repo.save(j), false);
@@ -140,7 +234,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         OffsetDateTime now = WaktuDistribusi.now();
         for (Pengiriman p : shipments)
             if ("DIJADWALKAN".equals(p.getStatus())) {
-                historyService.recordSystemTransition(p, "DIBATALKAN", "Dibatalkan otomatis karena jadwal dibatalkan", now);
+                historyService.recordTransition(p, "DIBATALKAN", "Dibatalkan otomatis karena jadwal dibatalkan", now);
                 pengirimanRepo.save(p);
             }
         j.setTotalPorsiDialokasikan(0);
@@ -159,7 +253,7 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         List<Pengiriman> pengiriman = pengirimanRepo.findByJadwalId(jadwal.getId());
         var items = pengiriman.stream().map(p -> new PengirimanRingkasResponseDTO(p.getId(), p.getSekolah().getId(),
                 p.getSekolah().getNamaSekolah(), jadwal.getTanggalDistribusi(), p.getKebutuhanPorsi(),
-                p.getJumlahPorsiDikirim(), p.getJumlahPorsiDiterima(), p.getStatus())).toList();
+                p.getJumlahPorsiDikirim(), p.getJumlahPorsiDiterima(), p.getStatus(), p.getMenuSiklusId())).toList();
         long count = pengiriman.stream().filter(p -> !"DIBATALKAN".equals(p.getStatus()))
                 .map(p -> p.getSekolah().getId()).distinct().count();
         return dto(jadwal, items, sekolahBelumDialokasikan(jadwal, pengiriman), count);
@@ -170,7 +264,8 @@ public class JadwalDistribusiServiceImpl implements JadwalDistribusiService {
         Set<String> teralokasi = pengiriman.stream().filter(p -> !"DIBATALKAN".equals(p.getStatus()))
                 .map(p -> p.getSekolah().getId()).collect(Collectors.toSet());
         return sekolahRepo.findByDapurIdAndStatus(jadwal.getDapur().getId(), "AKTIF").stream()
-                .filter(s -> s.getKebutuhanPorsiHarian() != null && !teralokasi.contains(s.getId()))
+                .filter(s -> s.getKebutuhanPorsiHarian() != null && s.getKebutuhanPorsiHarian() > 0)
+                .filter(s -> !teralokasi.contains(s.getId()))
                 .sorted(Comparator.comparing(Sekolah::getNamaSekolah).thenComparing(Sekolah::getId))
                 .map(s -> new JadwalResponseDTO.SekolahBelumDialokasikan(s.getId(), s.getNamaSekolah()))
                 .toList();

@@ -7,8 +7,8 @@ public record KonfirmasiPenerimaanRequestDTO(String id, String kodeKonfirmasi, S
         String jenisKonfirmasi, Integer jumlahPorsiDiterima, String kondisiPenerimaan, String namaPenerimaSekolah,
         String catatanPenerimaan) {
     public KonfirmasiPenerimaanRequestDTO {
-        if (id == null || kodeKonfirmasi == null || waktuDiterima == null || namaPenerimaSekolah == null)
-            throw new IllegalArgumentException("ID, kode, waktu diterima, dan nama penerima wajib diisi");
+        if (id == null || kodeKonfirmasi == null || waktuDiterima == null)
+            throw new IllegalArgumentException("ID, kode, dan waktu diterima wajib diisi");
     }
 
     public Map<String, Object> toMap() {

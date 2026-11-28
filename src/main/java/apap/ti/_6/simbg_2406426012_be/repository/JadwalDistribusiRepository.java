@@ -21,7 +21,5 @@ public interface JadwalDistribusiRepository extends JpaRepository<JadwalDistribu
 
     List<JadwalDistribusi> findByTanggalDistribusi(LocalDate tanggal);
 
-    List<JadwalDistribusi> findByStatus(String status);
-
     List<JadwalDistribusi> findByDapurIdAndStatusIn(String dapurId, Collection<String> statuses);
 }

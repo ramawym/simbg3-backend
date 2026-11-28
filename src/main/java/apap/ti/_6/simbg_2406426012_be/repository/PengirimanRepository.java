@@ -14,7 +14,23 @@ public interface PengirimanRepository extends JpaRepository<Pengiriman, String>,
 
     List<Pengiriman> findByJadwalId(String id);
 
+    List<Pengiriman> findByJadwal_TanggalDistribusi(LocalDate tanggal);
+
     List<Pengiriman> findByJadwalIdAndStatusNot(String id, String status);
+
+    List<Pengiriman> findByJadwalIdAndSekolahIdAndStatus(String jadwalId, String sekolahId, String status);
+
+    @org.springframework.data.jpa.repository.Query("""
+            select distinct p.jadwal.id from Pengiriman p where p.sekolah.id = :sekolahId
+            and p.status = 'DIJADWALKAN' and p.jadwal.status = 'DRAF' order by p.jadwal.id
+            """)
+    List<String> cariJadwalDrafUntukSekolah(String sekolahId);
+
+    @org.springframework.data.jpa.repository.Query("""
+            select p.status from Pengiriman p where p.sekolah.id = :sekolahId
+            and p.status in ('DIJADWALKAN', 'DALAM_PERJALANAN')
+            """)
+    List<String> statusPengirimanAktif(String sekolahId);
 
     List<Pengiriman> findByStatusOrderByBatasWaktuTibaAsc(String status);
 
@@ -38,6 +54,4 @@ public interface PengirimanRepository extends JpaRepository<Pengiriman, String>,
         String getJadwalId();
         long getJumlah();
     }
-
-    long countByStatus(String status);
 }

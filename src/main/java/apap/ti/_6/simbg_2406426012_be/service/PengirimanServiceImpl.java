@@ -1,5 +1,7 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi;
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi.Role;
 import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
@@ -24,10 +26,13 @@ public class PengirimanServiceImpl implements PengirimanService {
     private final RiwayatStatusPengirimanRepository hr;
     private final RiwayatStatusPengirimanService historyService;
     private final JdbcTemplate jdbc;
+    private final ValidasiMenuDistribusi menu;
+    private final KunciSekolah kunci;
     private final SecureRandom random = new SecureRandom();
 
     public PengirimanServiceImpl(PengirimanRepository p, JadwalDistribusiRepository j, SekolahRepository s,
-            KurirRepository k, RiwayatStatusPengirimanRepository h, RiwayatStatusPengirimanService hs, JdbcTemplate jdbc) {
+            KurirRepository k, RiwayatStatusPengirimanRepository h, RiwayatStatusPengirimanService hs,
+            JdbcTemplate jdbc, ValidasiMenuDistribusi menu, KunciSekolah kunci) {
         pr = p;
         jr = j;
         sr = s;
@@ -35,6 +40,8 @@ public class PengirimanServiceImpl implements PengirimanService {
         hr = h;
         historyService = hs;
         this.jdbc = jdbc;
+        this.menu = menu;
+        this.kunci = kunci;
     }
 
     private String req(Map<String, Object> m, String k) {
@@ -54,7 +61,9 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     private JadwalDistribusi jadwalForUpdate(String id) {
-        return jr.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        var jadwal = jr.findForUpdate(id).orElseThrow(() -> new NoSuchElementException("Jadwal " + id + " tidak ditemukan"));
+        AksesDistribusi.wajibDapur(jadwal.getDapur().getId());
+        return jadwal;
     }
 
     private Pengiriman shipmentForUpdate(String id) {
@@ -69,6 +78,7 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO create(Map<String, Object> r) {
+        kunci.aksesPenugasan();
         JadwalDistribusi j = jadwalForUpdate(req(r, "jadwalId"));
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Alokasi hanya dapat ditambahkan pada jadwal Draf");
@@ -83,7 +93,7 @@ public class PengirimanServiceImpl implements PengirimanService {
             throw new IllegalArgumentException("Jumlah porsi dikirim tidak boleh kurang dari kebutuhan sekolah");
         if (amount > j.getTotalPorsiTersedia() - j.getTotalPorsiDialokasikan())
             throw new IllegalStateException("Alokasi melebihi sisa porsi jadwal");
-        return buatAlokasi(j, s, amount);
+        return buatAlokasi(j, s, amount, menu.wajib(j, s));
     }
 
     private boolean layakDialokasikan(JadwalDistribusi jadwal, Sekolah sekolah) {
@@ -92,10 +102,10 @@ public class PengirimanServiceImpl implements PengirimanService {
                 && sekolah.getKebutuhanPorsiHarian() != null && sekolah.getKebutuhanPorsiHarian() > 0;
     }
 
-    private PengirimanResponseDTO buatAlokasi(JadwalDistribusi j, Sekolah s, int amount) {
+    public PengirimanResponseDTO buatAlokasi(JadwalDistribusi j, Sekolah s, int amount, String menuSiklusId) {
         OffsetDateTime now = WaktuDistribusi.now();
         Pengiriman p = new Pengiriman(nextPengirimanId(), j, s, null, s.getKebutuhanPorsiHarian(), amount,
-                "DIJADWALKAN", null, null, null, null, null, null, null, now, now, null);
+                "DIJADWALKAN", null, null, null, null, null, null, null, now, now, null, menuSiklusId);
         p = pr.save(p);
         historyService.recordInitial(p, now);
         j.setTotalPorsiDialokasikan(j.getTotalPorsiDialokasikan() + amount);
@@ -134,6 +144,7 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public GenerateAlokasiResponseDTO generate(String jid) {
+        kunci.aksesPenugasan();
         JadwalDistribusi j = jadwalForUpdate(jid);
         if (!"DRAF".equals(j.getStatus()))
             throw new IllegalStateException("Generate alokasi hanya tersedia untuk jadwal Draf");
@@ -148,7 +159,9 @@ public class PengirimanServiceImpl implements PengirimanService {
         if (needed > remaining)
             throw new IllegalStateException(
                     "Kebutuhan alokasi melebihi sisa jadwal sebanyak " + (needed - remaining) + " porsi");
-        var hasil = targets.stream().map(s -> buatAlokasi(j, s, s.getKebutuhanPorsiHarian())).toList();
+        var menuPerSekolah = targets.stream().collect(Collectors.toMap(Sekolah::getId, s -> menu.wajib(j, s)));
+        var hasil = targets.stream()
+                .map(s -> buatAlokasi(j, s, s.getKebutuhanPorsiHarian(), menuPerSekolah.get(s.getId()))).toList();
         return new GenerateAlokasiResponseDTO("Alokasi otomatis berhasil dibuat", hasil);
     }
 
@@ -199,7 +212,14 @@ public class PengirimanServiceImpl implements PengirimanService {
         OffsetDateTime received = WaktuDistribusi.wib(OffsetDateTime.parse(req(r, "waktuDiterima")));
         if (received.isBefore(p.getWaktuBerangkat()))
             throw new IllegalArgumentException("Waktu diterima tidak boleh lebih awal daripada waktu berangkat");
-        String name = req(r, "namaPenerimaSekolah");
+        var aktor = AksesDistribusi.aktorSaatIni();
+        String name = Objects.toString(r.get("namaPenerimaSekolah"), "").strip();
+        if (name.isBlank()) {
+            name = aktor == null ? req(r, "namaPenerimaSekolah") : aktor.nama();
+        }
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("Nama penerima wajib diisi");
+        }
         p.setNamaPenerimaSekolah(name);
         p.setWaktuDiterima(received);
         p.setCatatanPenerimaan((String) r.get("catatanPenerimaan"));
@@ -252,6 +272,7 @@ public class PengirimanServiceImpl implements PengirimanService {
             jadwalForUpdate(jadwalId);
         }
         Pengiriman pengiriman = pr.findById(id)
+                .filter(p -> AksesDistribusi.bolehSekolah(p.getSekolah()))
                 .filter(p -> kode.equalsIgnoreCase(p.getKodeKonfirmasi()))
                 .orElseThrow(() -> new IllegalArgumentException("ID atau kode konfirmasi tidak valid"));
         if (!"DALAM_PERJALANAN".equals(pengiriman.getStatus())) {
@@ -270,16 +291,27 @@ public class PengirimanServiceImpl implements PengirimanService {
     }
 
     public PengirimanResponseDTO get(String id) {
-        return view(shipment(id));
+        Pengiriman pengiriman = shipment(id);
+        if (!bolehLihat(pengiriman)) {
+            throw new AksesDistribusi.Terlarang();
+        }
+        return view(pengiriman);
     }
 
     @Transactional(readOnly = true)
     public List<PengirimanResponseDTO> list(String status, String dapurId, String q) {
         String query = q == null ? "" : q.strip().toLowerCase(Locale.ROOT);
+        String dapurScope = AksesDistribusi.filterDapur(dapurId);
+        var aktor = AksesDistribusi.aktorSaatIni();
         return pr.findAll((root, specificationQuery, cb) -> {
             List<Predicate> filters = new ArrayList<>();
             if (status != null && !status.isBlank()) filters.add(cb.equal(cb.upper(root.get("status")), status.toUpperCase(Locale.ROOT)));
-            if (dapurId != null && !dapurId.isBlank()) filters.add(cb.equal(root.get("jadwal").get("dapur").get("id"), dapurId));
+            if (dapurScope != null && !dapurScope.isBlank()) {
+                filters.add(cb.equal(root.get("jadwal").get("dapur").get("id"), dapurScope));
+            }
+            if (aktor != null && aktor.role() == Role.OPERATOR_SEKOLAH) {
+                filters.add(cb.equal(root.get("sekolah").get("operatorSekolahId"), aktor.id()));
+            }
             if (!query.isEmpty()) {
                 filters.add(cb.or(cb.gt(cb.locate(cb.lower(root.get("id")), query), 0),
                         cb.gt(cb.locate(cb.lower(root.get("sekolah").get("namaSekolah")), query), 0)));
@@ -288,8 +320,17 @@ public class PengirimanServiceImpl implements PengirimanService {
         }, Sort.by(Sort.Order.desc("jadwal.tanggalDistribusi"), Sort.Order.asc("id"))).stream().map(this::view).toList();
     }
 
+    private boolean bolehLihat(Pengiriman p) {
+        var aktor = AksesDistribusi.aktorSaatIni();
+        if (aktor != null && aktor.role() == Role.OPERATOR_SEKOLAH) {
+            return AksesDistribusi.bolehSekolah(p.getSekolah());
+        }
+        return AksesDistribusi.bolehDapur(p.getJadwal().getDapur().getId());
+    }
+
     public AntrianKonfirmasiResponseDTO queue() {
         List<AntrianKonfirmasiResponseDTO.Item> items = pr.findByStatusOrderByBatasWaktuTibaAsc("DALAM_PERJALANAN").stream()
+                .filter(this::bolehLihat)
                 .map(p -> new AntrianKonfirmasiResponseDTO.Item(p.getId(), p.getSekolah().getNamaSekolah(),
                         p.getJadwal().getDapur().getNamaDapur(), p.getKurir() == null ? "" : p.getKurir().getNama(),
                         p.getJumlahPorsiDikirim(), WaktuDistribusi.wib(p.getWaktuBerangkat()), WaktuDistribusi.wib(p.getBatasWaktuTiba())))
@@ -310,7 +351,7 @@ public class PengirimanServiceImpl implements PengirimanService {
         List<RiwayatStatusResponseDTO> history = hr.findByPengirimanIdOrderByTanggalPerubahanAsc(p.getId()).stream()
                 .map(h -> new RiwayatStatusResponseDTO(h.getId(), h.getStatusSebelumnya(), h.getStatusBaru(),
                         WaktuDistribusi.wib(h.getTanggalPerubahan()), h.getKeterangan(),
-                        WaktuDistribusi.wib(h.getCreatedAt())))
+                        WaktuDistribusi.wib(h.getCreatedAt()), h.getDiubahOleh(), h.getNamaPelaku()))
                 .toList();
         boolean statusAkhir = PorsiDistribusi.STATUS_AKHIR.contains(p.getStatus());
         Long durasi = statusAkhir && p.getWaktuBerangkat() != null && p.getWaktuDiterima() != null
@@ -319,26 +360,37 @@ public class PengirimanServiceImpl implements PengirimanService {
         JadwalDistribusi jadwal = p.getJadwal();
         Sekolah sekolah = p.getSekolah();
         Kurir kurir = p.getKurir();
+        var aktor = AksesDistribusi.aktorSaatIni();
+        String kode = aktor != null && Set.of(Role.OPERATOR_SEKOLAH, Role.KOORDINATOR_BGN).contains(aktor.role())
+                ? null : p.getKodeKonfirmasi();
         return new PengirimanResponseDTO(p.getId(), jadwal.getId(), sekolah.getId(),
                 kurir == null ? null : kurir.getId(), p.getKebutuhanPorsi(), p.getJumlahPorsiDikirim(),
-                p.getStatus(), p.getKodeKonfirmasi(), WaktuDistribusi.wib(p.getWaktuBerangkat()),
+                p.getStatus(), kode, WaktuDistribusi.wib(p.getWaktuBerangkat()),
                 WaktuDistribusi.wib(p.getBatasWaktuTiba()), statusAkhir ? PorsiDistribusi.diterima(p) : null, p.getKondisiPenerimaan(),
                 p.getNamaPenerimaSekolah(), p.getCatatanPenerimaan(), WaktuDistribusi.wib(p.getCreatedAt()),
                 WaktuDistribusi.wib(p.getUpdatedAt()), history, WaktuDistribusi.wib(p.getWaktuDiterima()),
                 statusAkhir ? PorsiDistribusi.terbuang(p) : null, durasi, jadwal.getDapur().getId(),
                 jadwal.getDapur().getNamaDapur(), sekolah.getNamaSekolah(), jadwal.getTanggalDistribusi(),
                 jadwal.getStatus(), sekolah.getAlamat(), sekolah.getNamaKontak(), sekolah.getTeleponKontak(),
-                kurir == null ? null : kurir.getNama(), kurir == null ? null : kurir.getPlatNomor());
+                kurir == null ? null : kurir.getNama(), kurir == null ? null : kurir.getPlatNomor(),
+                p.getMenuSiklusId(), "NONAKTIF".equals(sekolah.getStatus()));
     }
 
     public BerandaResponseDTO dashboard() {
         LocalDate today = WaktuDistribusi.hariIni();
         YearMonth month = YearMonth.from(today);
         List<Pengiriman> current = pr.findByJadwal_TanggalDistribusiBetweenAndStatusIn(
-                month.atDay(1), month.atEndOfMonth(), PorsiDistribusi.STATUS_AKHIR);
+                month.atDay(1), month.atEndOfMonth(), PorsiDistribusi.STATUS_AKHIR).stream().filter(this::bolehLihat).toList();
         long successes = countStatus(current, "DITERIMA") + countStatus(current, "DITERIMA_SEBAGIAN");
         long failed = countStatus(current, "KEDALUWARSA") + countStatus(current, "GAGAL");
-        return new BerandaResponseDTO(jr.findByTanggalDistribusi(today).size(), pr.countByStatus("DALAM_PERJALANAN"),
+        var aktor = AksesDistribusi.aktorSaatIni();
+        long jadwalHariIni = aktor != null && aktor.role() == Role.OPERATOR_SEKOLAH
+                ? pr.findByJadwal_TanggalDistribusi(today).stream().filter(this::bolehLihat)
+                        .map(p -> p.getJadwal().getId()).distinct().count()
+                : jr.findByTanggalDistribusi(today).stream().filter(j -> AksesDistribusi.bolehDapur(j.getDapur().getId())).count();
+        long dalamPerjalanan = pr.findByStatusOrderByBatasWaktuTibaAsc("DALAM_PERJALANAN").stream()
+                .filter(this::bolehLihat).count();
+        return new BerandaResponseDTO(jadwalHariIni, dalamPerjalanan,
                 current.isEmpty() ? 0.0 : successes * 100.0 / current.size(), failed,
                 current.stream().mapToLong(PorsiDistribusi::terbuang).sum());
     }
@@ -352,7 +404,8 @@ public class PengirimanServiceImpl implements PengirimanService {
             throw new IllegalArgumentException("year harus antara 1 dan 9999");
         }
         List<Pengiriman> all = pr.findByJadwal_TanggalDistribusiBetweenAndStatusIn(
-                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), PorsiDistribusi.STATUS_AKHIR);
+                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31), PorsiDistribusi.STATUS_AKHIR)
+                .stream().filter(this::bolehLihat).toList();
         Map<Integer, List<Pengiriman>> perPeriode = all.stream().collect(Collectors.groupingBy(p -> {
             int month = p.getJadwal().getTanggalDistribusi().getMonthValue();
             return quarter ? (month - 1) / 3 + 1 : month;

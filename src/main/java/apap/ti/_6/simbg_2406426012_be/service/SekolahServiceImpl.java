@@ -1,5 +1,6 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi;
 import apap.ti._6.simbg_2406426012_be.config.WaktuDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.repository.*;
@@ -9,6 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.*;
 import java.util.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 @Transactional
@@ -16,15 +19,20 @@ public class SekolahServiceImpl implements SekolahService {
     private final SekolahRepository sekolahRepo;
     private final DapurRepository dapurRepo;
     private final PengirimanRepository pengirimanRepo;
+    private final SekolahClient client;
+    private final KunciSekolah kunci;
 
-    public SekolahServiceImpl(SekolahRepository s, DapurRepository d, PengirimanRepository p) {
+    public SekolahServiceImpl(SekolahRepository s, DapurRepository d, PengirimanRepository p, SekolahClient client,
+            KunciSekolah kunci) {
         sekolahRepo = s;
         dapurRepo = d;
         pengirimanRepo = p;
+        this.client = client;
+        this.kunci = kunci;
     }
 
-    private String kodeJenjang(String jenjang) {
-        return jenjang == null ? null : jenjang.strip().toUpperCase(Locale.ROOT).replace('/', '_');
+    private String dapurId(Sekolah sekolah) {
+        return sekolah.getDapur() == null ? null : sekolah.getDapur().getId();
     }
 
     private Dapur dapur(String id) {
@@ -36,62 +44,40 @@ public class SekolahServiceImpl implements SekolahService {
         return dapur;
     }
 
-    private String nextId() {
-        return "SKL%04d".formatted(sekolahRepo.count() + 1);
-    }
-
-    public SekolahResponseDTO create(Map<String, Object> r) {
-        String n = String.valueOf(r.get("npsn"));
-        if (!n.matches("\\d{8}"))
-            throw new IllegalArgumentException("NPSN harus terdiri dari 8 digit");
-        if (sekolahRepo.existsByNpsn(n))
-            throw new IllegalStateException("NPSN " + n + " sudah terdaftar");
-        Dapur d = dapur(String.valueOf(r.get("dapurId")));
-        int needs = Integer.parseInt(r.get("kebutuhanPorsiHarian").toString());
-        if (needs < 1)
-            throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");
-        if (needs > d.getKapasitasProduksiHarian())
-            throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
-        OffsetDateTime now = WaktuDistribusi.now();
-        return dto(sekolahRepo.save(new Sekolah(nextId(), d, n, str(r, "namaSekolah"), kodeJenjang(str(r, "jenjang")), str(r, "alamat"),
-                        needs, str(r, "namaKontak"), str(r, "teleponKontak"), "AKTIF", now, now)));
-    }
-
     public SekolahResponseDTO update(Map<String, Object> r) {
+        kunci.aksesPenugasan();
         Sekolah s = getEntity(str(r, "id"));
-        if (r.containsKey("npsn")) {
-            String n = str(r, "npsn");
-            if (!n.matches("\\d{8}"))
-                throw new IllegalArgumentException("NPSN harus terdiri dari 8 digit");
-            if (!n.equals(s.getNpsn()) && sekolahRepo.existsByNpsn(n))
-                throw new IllegalStateException("NPSN " + n + " sudah terdaftar");
-            s.setNpsn(n);
+        if (!AksesDistribusi.bolehSekolah(s)) {
+            throw new AksesDistribusi.Terlarang();
         }
-        if (r.containsKey("dapurId") && !str(r, "dapurId").equals(s.getDapur().getId())) {
+        if ("NONAKTIF".equals(s.getStatus())) {
+            throw new IllegalStateException("Sekolah nonaktif tidak dapat dikonfigurasi");
+        }
+        if (r.containsKey("dapurId")) {
+            AksesDistribusi.wajibDapur(str(r, "dapurId"));
+        }
+        if (r.containsKey("dapurId") && !str(r, "dapurId").equals(dapurId(s))) {
             if (pengirimanRepo.existsBySekolahIdAndStatusIn(s.getId(), List.of("DIJADWALKAN", "DALAM_PERJALANAN")))
                 throw new IllegalStateException(
                         "Dapur tidak dapat diubah karena sekolah masih memiliki pengiriman Dijadwalkan atau Dalam Perjalanan");
             s.setDapur(dapur(str(r, "dapurId")));
         }
         if (r.containsKey("kebutuhanPorsiHarian")) {
-            dapurRepo.findForUpdate(s.getDapur().getId())
-                    .orElseThrow(() -> new NoSuchElementException("Dapur tidak ditemukan"));
+            if (s.getDapur() != null) {
+                dapurRepo.findForUpdate(s.getDapur().getId())
+                        .orElseThrow(() -> new NoSuchElementException("Dapur tidak ditemukan"));
+            }
             int n = Integer.parseInt(r.get("kebutuhanPorsiHarian").toString());
             if (n < 1)
                 throw new IllegalArgumentException("Kebutuhan porsi harus lebih dari 0");
             s.setKebutuhanPorsiHarian(n);
         }
-        if (r.containsKey("namaSekolah"))
-            s.setNamaSekolah(str(r, "namaSekolah"));
-        if (r.containsKey("jenjang"))
-            s.setJenjang(kodeJenjang(str(r, "jenjang")));
-        if (r.containsKey("alamat"))
-            s.setAlamat(str(r, "alamat"));
         if (r.containsKey("namaKontak"))
             s.setNamaKontak(str(r, "namaKontak"));
         if (r.containsKey("teleponKontak"))
             s.setTeleponKontak(str(r, "teleponKontak"));
-        if (s.getKebutuhanPorsiHarian() > s.getDapur().getKapasitasProduksiHarian())
+        if (s.getDapur() != null && s.getKebutuhanPorsiHarian() != null
+                && s.getKebutuhanPorsiHarian() > s.getDapur().getKapasitasProduksiHarian())
             throw new IllegalStateException("Kebutuhan porsi melebihi kapasitas produksi dapur");
         s.setUpdatedAt(WaktuDistribusi.now());
         return dto(sekolahRepo.save(s));
@@ -102,50 +88,79 @@ public class SekolahServiceImpl implements SekolahService {
                 .orElseThrow(() -> new NoSuchElementException("Sekolah " + id + " tidak ditemukan"));
     }
 
+    @Transactional(readOnly = true)
     public SekolahResponseDTO get(String id) {
-        return dto(getEntity(id), true);
+        Sekolah sekolah = getEntity(id);
+        if (!AksesDistribusi.bolehSekolah(sekolah)) {
+            throw new AksesDistribusi.Terlarang();
+        }
+        Integer penerimaAktif = null;
+        var aktor = AksesDistribusi.aktorSaatIni();
+        if (aktor == null || aktor.role() != AksesDistribusi.Role.OPERATOR_SEKOLAH) {
+            try {
+                var rekap = client.rekap(id);
+                if (rekap != null) penerimaAktif = rekap.jumlahPenerimaAktif();
+            } catch (ResponseStatusException e) {
+                if (!HttpStatus.SERVICE_UNAVAILABLE.equals(e.getStatusCode())) throw e;
+            }
+        }
+        return dto(sekolah, true, penerimaAktif);
     }
 
-    public List<SekolahResponseDTO> list() {
-        return sekolahRepo.findAll().stream().map(s -> dto(s, false)).toList();
+    @Transactional(readOnly = true)
+    public List<PemetaanSekolahResponseDTO> pemetaan(String dapurId, String sekolahId) {
+        return sekolahRepo.pemetaan(dapurId, sekolahId);
     }
 
-    public List<SekolahResponseDTO> list(String status, String jenjang, String dapurId, String query) {
+    @Transactional(readOnly = true)
+    public RekapPenerimaResponseDTO rekapPenerima(String sekolahId) {
+        Sekolah sekolah = getEntity(sekolahId);
+        if (!AksesDistribusi.bolehSekolah(sekolah)) throw new AksesDistribusi.Terlarang();
+        return client.rekap(sekolahId);
+    }
+
+    @Transactional(readOnly = true)
+    public PengirimanAktif pengirimanAktif(String sekolahId) {
+        List<String> aktif = pengirimanRepo.statusPengirimanAktif(sekolahId);
+        return new PengirimanAktif(aktif.size(), aktif.contains("DIJADWALKAN"), aktif.contains("DALAM_PERJALANAN"));
+    }
+
+    public List<SekolahResponseDTO> list(String status, String jenjang, String dapurId, String query,
+            Penugasan penugasan) {
+        JenjangSekolah kode = jenjang == null ? null : JenjangSekolah.wajib(jenjang);
+        if (dapurId != null && !dapurId.isBlank()) {
+            AksesDistribusi.wajibDapur(dapurId);
+        }
         return sekolahRepo.findAll().stream()
+                .filter(AksesDistribusi::bolehSekolah)
                 .filter(s -> status == null || status.equalsIgnoreCase(s.getStatus()))
-                .filter(s -> jenjang == null || kodeJenjang(jenjang).equals(kodeJenjang(s.getJenjang())))
-                .filter(s -> dapurId == null || dapurId.equals(s.getDapur().getId()))
+                .filter(s -> kode == null || kode == JenjangSekolah.dari(s.getJenjang()))
+                .filter(s -> dapurId == null || dapurId.equals(dapurId(s)))
+                .filter(s -> penugasan == null
+                        || (penugasan == Penugasan.SUDAH_DITUGASKAN) == (s.getDapur() != null))
                 .filter(s -> query == null || s.getNamaSekolah().toLowerCase().contains(query.toLowerCase())
                         || s.getNpsn().contains(query))
-                .map(s -> dto(s, false)).toList();
-    }
-
-    public SekolahResponseDTO deactivate(String id) {
-        Sekolah s = getEntity(id);
-        if ("NONAKTIF".equalsIgnoreCase(s.getStatus()))
-            throw new IllegalStateException("Sekolah " + id + " sudah berstatus Nonaktif");
-        if (pengirimanRepo.existsBySekolahIdAndStatusIn(id, List.of("DIJADWALKAN", "DALAM_PERJALANAN")))
-            throw new IllegalStateException("Sekolah " + id
-                    + " tidak dapat dinonaktifkan karena masih memiliki pengiriman Dijadwalkan atau Dalam Perjalanan");
-        s.setStatus("NONAKTIF");
-        s.setUpdatedAt(WaktuDistribusi.now());
-        return dto(sekolahRepo.save(s));
+                .map(this::dto).toList();
     }
 
     private SekolahResponseDTO dto(Sekolah s) {
-        return dto(s, false);
+        return dto(s, false, null);
     }
 
-    private SekolahResponseDTO dto(Sekolah s, boolean includeHistory) {
+    private SekolahResponseDTO dto(Sekolah s, boolean includeHistory, Integer penerimaAktif) {
         List<PengirimanRingkasResponseDTO> history = includeHistory ? pengirimanRepo.findBySekolahId(s.getId()).stream()
                 .sorted(Comparator.comparing((Pengiriman p) -> p.getJadwal().getTanggalDistribusi()).reversed())
                 .map(p -> new PengirimanRingkasResponseDTO(p.getId(), s.getId(), s.getNamaSekolah(),
                         p.getJadwal().getTanggalDistribusi(), p.getKebutuhanPorsi(), p.getJumlahPorsiDikirim(),
-                        p.getJumlahPorsiDiterima(), p.getStatus()))
+                        p.getJumlahPorsiDiterima(), p.getStatus(), p.getMenuSiklusId()))
                 .toList() : List.of();
-        return new SekolahResponseDTO(s.getId(), s.getDapur().getId(), s.getDapur().getNamaDapur(), s.getNpsn(),
-                s.getNamaSekolah(), kodeJenjang(s.getJenjang()), s.getAlamat(), s.getKebutuhanPorsiHarian(), s.getNamaKontak(),
-                s.getTeleponKontak(), s.getStatus(), WaktuDistribusi.wib(s.getCreatedAt()), WaktuDistribusi.wib(s.getUpdatedAt()), history);
+        String namaDapur = s.getDapur() == null ? null : s.getDapur().getNamaDapur();
+        Integer kebutuhan = s.getKebutuhanPorsiHarian();
+        Integer selisih = kebutuhan == null || penerimaAktif == null ? null : kebutuhan - penerimaAktif;
+        return new SekolahResponseDTO(s.getId(), dapurId(s), namaDapur, s.getNpsn(),
+                s.getNamaSekolah(), JenjangSekolah.dari(s.getJenjang()), s.getAlamat(), kebutuhan, s.getNamaKontak(),
+                s.getTeleponKontak(), s.getStatus(), WaktuDistribusi.wib(s.getCreatedAt()), WaktuDistribusi.wib(s.getUpdatedAt()),
+                history, penerimaAktif, selisih, penerimaAktif != null, selisih != null && selisih < 0);
     }
 
     private String str(Map<String, Object> r, String k) {

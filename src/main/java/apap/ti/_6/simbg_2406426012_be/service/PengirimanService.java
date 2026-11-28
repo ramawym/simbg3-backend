@@ -2,9 +2,13 @@ package apap.ti._6.simbg_2406426012_be.service;
 
 import java.util.*;
 import apap.ti._6.simbg_2406426012_be.dto.response.*;
+import apap.ti._6.simbg_2406426012_be.model.JadwalDistribusi;
+import apap.ti._6.simbg_2406426012_be.model.Sekolah;
 
 public interface PengirimanService {
     PengirimanResponseDTO create(Map<String, Object> r);
+
+    PengirimanResponseDTO buatAlokasi(JadwalDistribusi jadwal, Sekolah sekolah, int porsi, String menuSiklusId);
 
     PengirimanResponseDTO update(Map<String, Object> r);
 
