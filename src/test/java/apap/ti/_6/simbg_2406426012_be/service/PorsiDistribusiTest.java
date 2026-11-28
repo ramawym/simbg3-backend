@@ -25,6 +25,12 @@ class PorsiDistribusiTest {
         assertEquals(new PorsiDistribusi.Totals(0, 0, 0), PorsiDistribusi.total(List.of()));
     }
 
+    @Test
+    void pengirimanLamaTanpaAngkaPenerimaanMengikutiStatus() {
+        assertEquals(50, PorsiDistribusi.diterima(pengiriman("DITERIMA", 50, null)));
+        assertEquals(0, PorsiDistribusi.diterima(pengiriman("DITERIMA_SEBAGIAN", 50, null)));
+    }
+
     private Pengiriman pengiriman(String status, int dikirim, Integer diterima) {
         Pengiriman p = new Pengiriman();
         p.setStatus(status);
