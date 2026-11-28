@@ -1,6 +1,8 @@
 package apap.ti._6.simbg_2406426012_be.controller;
 
 import apap.ti._6.simbg_2406426012_be.config.InternalApiKey.InvalidKeyException;
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi.Terlarang;
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi.Unauthorized;
 import apap.ti._6.simbg_2406426012_be.dto.response.BaseResponseDTO;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
@@ -12,9 +14,20 @@ import java.util.*;
 
 @RestControllerAdvice
 public class ApiExceptionHandler {
-    @ExceptionHandler(InvalidKeyException.class)
-    public ResponseEntity<BaseResponseDTO<?>> unauthorized(InvalidKeyException e) {
+    @ExceptionHandler({InvalidKeyException.class, Unauthorized.class})
+    public ResponseEntity<BaseResponseDTO<?>> unauthorized(Exception e) {
         return ResponseEntity.status(401).body(BaseResponseDTO.of(401, e.getMessage(), null));
+    }
+
+    @ExceptionHandler(Terlarang.class)
+    public ResponseEntity<BaseResponseDTO<?>> forbidden(Terlarang e) {
+        return ResponseEntity.status(403).body(BaseResponseDTO.of(403, e.getMessage(), null));
+    }
+
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<BaseResponseDTO<?>> responseStatus(org.springframework.web.server.ResponseStatusException e) {
+        return ResponseEntity.status(e.getStatusCode())
+                .body(BaseResponseDTO.of(e.getStatusCode().value(), e.getReason(), null));
     }
 
     @ExceptionHandler({NoSuchElementException.class, NoResourceFoundException.class})
