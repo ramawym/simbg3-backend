@@ -4,7 +4,7 @@ services:
     container_name: simbg-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: simbg
+      POSTGRES_DB: mbg3_db
       POSTGRES_USER: simbg
       POSTGRES_PASSWORD: simbg
     ports:
@@ -12,7 +12,7 @@ services:
     volumes:
       - simbg-postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U simbg -d simbg"]
+      test: ["CMD-SHELL", "pg_isready -U simbg -d mbg3_db"]
       interval: 5s
       timeout: 5s
       retries: 5

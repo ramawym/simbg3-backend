@@ -21,3 +21,5 @@ spring:
     properties:
       hibernate:
         format_sql: true
+server:
+  port: ${SERVER_PORT:8083}
