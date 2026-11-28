@@ -25,7 +25,7 @@ public class AuditRiwayatService {
     }
 
     public AuditRiwayatResponseDTO list(String pengirimanId, String statusBaru, String diubahOleh, Sumber sumber,
-            String dari, String sampai, int page, int size) {
+            String dari, String sampai, int page, int size, String dapurId) {
         OffsetDateTime awal = batas(dari, false);
         boolean akhirEksklusif = tanggalSaja(sampai);
         OffsetDateTime akhir = batas(sampai, akhirEksklusif);
@@ -39,6 +39,9 @@ public class AuditRiwayatService {
         var result = repository.findAll((root, query, cb) -> {
             List<Predicate> filters = new ArrayList<>();
             var waktu = root.<OffsetDateTime>get("tanggalPerubahan");
+            if (dapurId != null) {
+                filters.add(cb.equal(root.get("pengiriman").get("jadwal").get("dapur").get("id"), dapurId));
+            }
             if (pengirimanId != null) filters.add(cb.equal(root.get("pengiriman").get("id"), pengirimanId));
             if (statusBaru != null) filters.add(cb.equal(root.get("statusBaru"), statusBaru));
             if (diubahOleh != null) filters.add(cb.equal(root.get("diubahOleh"), diubahOleh));
@@ -56,7 +59,7 @@ public class AuditRiwayatService {
             return new AuditRiwayatResponseDTO.Item(h.getId(), p.getId(), sekolah.getId(), sekolah.getNamaSekolah(),
                     dapur.getId(), dapur.getNamaDapur(), h.getStatusSebelumnya(), h.getStatusBaru(),
                     WaktuDistribusi.wib(h.getTanggalPerubahan()), h.getDiubahOleh(), h.getPeranPengubah(),
-                    h.getSumber(), h.getKeterangan());
+                    h.getNamaPelaku(), h.getSumber(), h.getKeterangan());
         }).toList();
         return new AuditRiwayatResponseDTO(items, page, size, result.getTotalElements(), result.getTotalPages());
     }

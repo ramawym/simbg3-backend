@@ -7,8 +7,8 @@ import java.time.OffsetDateTime;
 @Entity
 @Data
 @NoArgsConstructor
-@AllArgsConstructor
 public class RiwayatStatusPengiriman {
+    private String namaPelaku;
     @Id
     private String id;
     @ManyToOne
@@ -26,4 +26,18 @@ public class RiwayatStatusPengiriman {
     private Sumber sumber;
 
     public enum Sumber { MANUAL, SISTEM }
+
+    public RiwayatStatusPengiriman(String id, Pengiriman pengiriman, String statusSebelumnya, String statusBaru, OffsetDateTime tanggalPerubahan, String keterangan, OffsetDateTime createdAt, String diubahOleh, String peranPengubah, Sumber sumber) {
+        this.id = id;
+        this.pengiriman = pengiriman;
+        this.statusSebelumnya = statusSebelumnya;
+        this.statusBaru = statusBaru;
+        this.tanggalPerubahan = tanggalPerubahan;
+        this.keterangan = keterangan;
+        this.createdAt = createdAt;
+        this.diubahOleh = diubahOleh;
+        this.peranPengubah = peranPengubah;
+        this.sumber = sumber;
+    }
+
 }

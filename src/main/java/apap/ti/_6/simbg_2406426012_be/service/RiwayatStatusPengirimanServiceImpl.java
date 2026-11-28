@@ -1,5 +1,6 @@
 package apap.ti._6.simbg_2406426012_be.service;
 
+import apap.ti._6.simbg_2406426012_be.config.AksesDistribusi;
 import apap.ti._6.simbg_2406426012_be.model.*;
 import apap.ti._6.simbg_2406426012_be.model.RiwayatStatusPengiriman.Sumber;
 import apap.ti._6.simbg_2406426012_be.repository.RiwayatStatusPengirimanRepository;
@@ -39,8 +40,12 @@ public class RiwayatStatusPengirimanServiceImpl implements RiwayatStatusPengirim
 
     private void record(Pengiriman p, String old, String next, String note, OffsetDateTime at, Sumber sumber) {
         long number = jdbc.queryForObject("select nextval('riwayat_status_pengiriman_id_seq')", Long.class);
-        String pelaku = sumber == Sumber.SISTEM ? "SISTEM" : null;
-        repository.save(new RiwayatStatusPengiriman("RSP%04d".formatted(number), p, old, next, at, note, at,
-                pelaku, pelaku, sumber));
+        var aktor = sumber == Sumber.MANUAL ? AksesDistribusi.aktorSaatIni() : null;
+        String idPelaku = aktor == null ? "SISTEM" : aktor.id();
+        String peran = aktor == null ? "SISTEM" : aktor.role().name();
+        var riwayat = new RiwayatStatusPengiriman("RPG%04d".formatted(number), p, old, next, at, note, at,
+                idPelaku, peran, sumber);
+        riwayat.setNamaPelaku(aktor == null ? "SISTEM" : aktor.nama());
+        repository.save(riwayat);
     }
 }
