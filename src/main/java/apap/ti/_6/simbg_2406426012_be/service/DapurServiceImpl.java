@@ -9,6 +9,7 @@ import apap.ti._6.simbg_2406426012_be.repository.JadwalDistribusiRepository;
 import apap.ti._6.simbg_2406426012_be.repository.PengirimanRepository;
 import apap.ti._6.simbg_2406426012_be.repository.SekolahRepository;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import java.time.OffsetDateTime;
@@ -25,14 +26,17 @@ public class DapurServiceImpl implements DapurService {
     private final PengirimanRepository pengiriman;
     private final SekolahRepository sekolah;
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
 
     public DapurServiceImpl(DapurRepository repository, JadwalDistribusiRepository jadwal,
-            PengirimanRepository pengiriman, SekolahRepository sekolah, JdbcTemplate jdbc) {
+            PengirimanRepository pengiriman, SekolahRepository sekolah, JdbcTemplate jdbc,
+            ApplicationEventPublisher events) {
         this.repository = repository;
         this.jadwal = jadwal;
         this.pengiriman = pengiriman;
         this.sekolah = sekolah;
         this.jdbc = jdbc;
+        this.events = events;
     }
 
     public List<DapurResponseDTO> findAll() {
@@ -55,7 +59,7 @@ public class DapurServiceImpl implements DapurService {
             id = "DPR%04d".formatted(number);
         } while (repository.existsById(id));
         var now = WaktuDistribusi.now();
-        return dto(repository.save(new Dapur(id, r.namaDapur().strip(), r.alamat().strip(), r.wilayah().strip(),
+        return catatPerubahan(repository.save(new Dapur(id, r.namaDapur().strip(), r.alamat().strip(), r.wilayah().strip(),
                 r.kapasitasProduksiHarian(), r.namaPenanggungJawab().strip(), r.telepon().strip(), now, now, "AKTIF")));
     }
 
@@ -82,7 +86,7 @@ public class DapurServiceImpl implements DapurService {
         dapur.setNamaPenanggungJawab(r.namaPenanggungJawab().strip());
         dapur.setTelepon(r.telepon().strip());
         dapur.setUpdatedAt(WaktuDistribusi.now());
-        return dto(dapur);
+        return catatPerubahan(dapur);
     }
 
     @Transactional
@@ -97,7 +101,13 @@ public class DapurServiceImpl implements DapurService {
         }
         dapur.setStatus("NONAKTIF");
         dapur.setUpdatedAt(WaktuDistribusi.now());
-        return dto(dapur);
+        return catatPerubahan(dapur);
+    }
+
+    private DapurResponseDTO catatPerubahan(Dapur dapur) {
+        DapurResponseDTO data = dto(dapur);
+        events.publishEvent(new NotifikasiDapurMbg4.DapurBerubah(data));
+        return data;
     }
 
     private NoSuchElementException notFound(String id) {
