@@ -29,7 +29,8 @@ test_backend:
 
 publish_backend:
   stage: build
-  image: quay.io/buildah/stable
+  # Avoid the build-context overlay regression introduced in Buildah 1.44.
+  image: quay.io/buildah/stable:v1.43.5-immutable
   needs:
     - job: test_backend
       artifacts: true
