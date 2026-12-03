@@ -23,3 +23,10 @@ spring:
         format_sql: true
 server:
   port: ${SERVER_PORT:8083}
+management:
+  endpoints:
+    access:
+      default: none
+    web:
+      discovery:
+        enabled: false

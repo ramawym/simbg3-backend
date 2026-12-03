@@ -64,6 +64,37 @@ sinkronisasi penuh pertama. Konfigurasi yang sudah diisi pengguna dipertahankan.
 .\gradlew.bat jacocoTestReport
 ```
 
+## Monitoring MBG3 di server deployment
+
+Prometheus mengambil metrik Spring Boot dari `backend:9091`. Grafana menyediakan dashboard
+**MBG3 Distribusi Porsi** untuk status scrape, request per detik, latensi p95, respons 4xx/5xx,
+heap JVM, dan CPU proses Java. Port metrik dan Prometheus hanya digunakan di jaringan Compose.
+Grafana tersedia sebagai viewer di loopback server melalui SSH. Overlay ini memakai jaringan
+default Compose. Jika layanan `backend` memakai jaringan khusus, hubungkan Prometheus ke
+jaringan yang sama agar nama `backend` dapat diakses.
+
+1. Publikasikan image MBG3 yang memuat profil `monitoring` melalui pipeline. Salin
+   `compose.monitoring.yml` dan direktori `monitoring/` ke `~/simbg3-deploy` di server.
+2. Di direktori tersebut, tambahkan `COMPOSE_FILE=docker-compose.yml:compose.monitoring.yml`
+   ke `.env` Compose. Gunakan nama file Compose utama yang sebenarnya jika berbeda.
+   Pengaturan ini juga dibaca oleh skrip deploy ketika memanggil `docker compose`.
+3. Jalankan dari server:
+
+   ```sh
+   cd ~/simbg3-deploy
+   docker compose config --services
+   docker compose up -d backend prometheus grafana
+   ```
+
+4. Buka tunnel dari komputer lokal dengan
+   `ssh -N -L 127.0.0.1:13003:127.0.0.1:13003 ubuntu@HOST_MBG3`.
+   Buka `http://127.0.0.1:13003/d/mbg3-overview`. Jika port server diubah melalui
+   `MBG3_GRAFANA_PORT`, sesuaikan port tujuan tunnel.
+5. Pastikan panel **Status scrape MBG3** bernilai `1`. Gunakan aplikasi untuk membuka jadwal
+   dan pengiriman, lalu tunggu beberapa scrape. Panel HTTP menampilkan data setelah ada
+   request API. Simpan tangkapan layar dashboard beserta waktu dan skenario kinerja yang dijalankan
+   sebagai bukti monitoring deployment.
+
 ## Format respons
 
 Respons API dibungkus dalam format berikut:
