@@ -1,6 +1,7 @@
-# SIMBG MBG3 — Backend
+# SIMBG MBG3 - Backend
 
-Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal distribusi dari dapur ke sekolah, alokasi pengiriman, kurir, konfirmasi penerimaan, dan riwayat status.
+REST API untuk distribusi porsi dari dapur ke sekolah. MBG3 menangani jadwal,
+alokasi porsi, pengiriman oleh kurir, konfirmasi penerimaan, dan riwayat status.
 
 ## Teknologi
 
@@ -12,14 +13,14 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
 
 ## Menjalankan aplikasi
 
-
-1. Jalankan PostgreSQL:
+1. Jalankan PostgreSQL.
 
    ```powershell
    docker compose up -d
    ```
 
-2. Salin `.env.example` menjadi `.env`. Isi `JWT_SECRET` dan `API_KEY` dengan nilai bersama kelompok. Sesuaikan koneksi PostgreSQL:
+2. Salin `.env.example` ke `.env`, lalu isi `JWT_SECRET` dan `API_KEY` dengan nilai
+   yang dipakai tim. Gunakan koneksi di bawah untuk PostgreSQL lokal.
 
    ```properties
    DB_URL=jdbc:postgresql://localhost:5433/mbg3_db
@@ -27,7 +28,7 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
    DB_PASSWORD=simbg
    ```
 
-3. Jalankan backend:
+3. Jalankan backend.
 
    ```powershell
    .\gradlew bootRun
@@ -35,47 +36,232 @@ Backend REST API untuk Modul MBG3 (Distribusi Porsi), yang mengelola jadwal dist
 
    Backend berjalan di `http://localhost:8083`.
 
-## Note
-
-*   Pastikan *port* 5433 kosong sebelum menjalankan Docker, atau ganti *port* di `.env` dan `docker-compose.yml` jika ada bentrok.
-*   Hibernate diatur untuk `ddl-auto: update`, jadi tabel akan terbuat otomatis saat aplikasi jalan pertama kali.
+Jika port 5433 sudah dipakai, ganti port di `docker-compose.yaml` dan
+sesuaikan `DB_URL` di `.env`. Hibernate membuat dan memperbarui tabel dengan
+`ddl-auto: update`.
 
 ## Seed data
 
-Database kosong otomatis diisi dengan lima dapur dan lima kurir. Identitas sekolah berasal dari MBG2.
-Untuk basis data demo baru, `SEED_KONFIGURASI_SEKOLAH=true` mengisi dapur dan kebutuhan porsi bagi sekolah aktif saat
-sinkronisasi penuh pertama. Konfigurasi yang sudah diisi pengguna dipertahankan.
+Database baru diisi dengan lima dapur dan lima kurir. Data sekolah diambil
+dari MBG2. Untuk demo, `SEED_KONFIGURASI_SEKOLAH=true` mengisi dapur dan
+kebutuhan porsi sekolah aktif saat sinkronisasi penuh pertama. Setelan yang
+sudah diisi pengguna tetap dipakai.
 
 ## Integrasi Profile, MBG1, MBG2, dan MBG4
 
-- Jalankan service Profile di port 8080. Set `JWT_SECRET` minimal 32 byte dengan nilai yang sama pada Profile dan MBG3.
-- Frontend masuk melalui Profile. Semua rute publik `/api/**` MBG3 memerlukan `Authorization: Bearer <token>`. MBG3 memvalidasi tanda tangan HS256 dan masa berlaku token secara lokal.
-- Set `MBG2_BASE_URL` ke alamat MBG2 dan `API_KEY` ke key internal bersama. Sinkronisasi sekolah berjalan saat startup dan berkala. Admin juga bisa memicunya melalui `POST /api/sekolah/sinkron`. MBG2 dapat mengirim perubahan sekolah setelah transaksi commit melalui `POST /api/internal/sync/sekolah`.
-- Set `MBG1_BASE_URL` ke alamat MBG1 untuk validasi Menu Siklus. MBG3 mencari menu `DISETUJUI` melalui `GET /api/internal/menu-siklus` dengan `dapurId`, `tanggal`, `status=DISETUJUI`, dan `sekolahId` untuk pencarian per sekolah. Jika pencarian tanpa `sekolahId` ditolak HTTP 400, MBG3 mencari pada sekolah aktif yang dipetakan ke dapur. Untuk pencarian per sekolah, MBG1 mengembalikan menu yang sesuai dengan sekolah tersebut. Sertakan `jenjang` (`SD`, `SMP`, atau `SMA_SMK`) agar MBG3 juga dapat memeriksa kelompok sasaran secara eksplisit.
-- Aturan menu mengikuti acceptance criteria PBI-BE-DIS21 dan PBI-BE-DIS25 pada backlog A02. Jadwal baru dan Salin Jadwal memerlukan menu yang disetujui di dapur dan tanggal tujuan. Tambah Alokasi dan Generate Alokasi mengisi `menuSiklusId`. Jika satu sekolah tidak punya menu yang sesuai, Generate Alokasi ditolak seluruhnya. Salin Jadwal mencatat sekolah tersebut dalam `dilewati`. Finalisasi memeriksa ulang menu. Semua operasi ini mengembalikan HTTP 503 tanpa menyimpan perubahan saat MBG1 tidak tersedia. PDF V2 mendeskripsikan perilaku berbeda untuk alokasi saat menu atau MBG1 tidak tersedia.
-- Rekap penerima aktif diambil dari MBG2 sebagai acuan. Pengguna tetap bisa mengisi kebutuhan porsi manual. Sinkronisasi yang bertabrakan menerima HTTP 409. Status sekolah `NONAKTIF` membatalkan alokasi `DIJADWALKAN` pada jadwal `DRAF` dalam transaksi sinkronisasi.
-- Akun `OPERATOR_SEKOLAH` harus ditugaskan ke sekolah di MBG2. MBG3 mencocokkan `sub` dari JWT Profile dengan `operatorSekolahId` hasil sinkronisasi MBG2. Akun yang menangani beberapa sekolah dapat melihat pengiriman dari semua sekolah yang ditugaskan kepadanya.
-- ID riwayat status pengiriman yang baru berformat `RPGxxxx`. Prefix `RSPxxxx` digunakan untuk Resep di MBG1. Audit MBG3 menampilkan ID asli untuk riwayat yang sudah tersimpan.
-- Rute `/api/internal/**` menggunakan header `X-API-KEY`. Rute `POST /api/internal/sync/sekolah` menerima satu objek sekolah dengan format yang sama seperti entri dari `GET /api/internal/sekolah` di MBG2.
+- Jalankan Profile di port 8080. Frontend login lewat Profile lalu mengirim
+  `Authorization: Bearer <token>` ke rute publik `/api/**` MBG3. MBG3
+  memeriksa tanda tangan HS256 dan masa berlaku token secara lokal. Gunakan
+  `JWT_SECRET` yang sama di Profile dan MBG3, minimal 32 byte.
+- Set `MBG2_BASE_URL` ke alamat MBG2 dan `API_KEY` ke key bersama tim. MBG3
+  menarik data sekolah saat startup dan secara berkala. Admin bisa memicu
+  sinkronisasi lewat `POST /api/sekolah/sinkron`. Setelah transaksi commit,
+  MBG2 juga bisa mengirim satu objek sekolah ke `POST /api/internal/sync/sekolah`
+  dengan format entri dari `GET /api/internal/sekolah`. Semua rute
+  `/api/internal/**` memakai header `X-API-KEY`.
+- Set `MBG1_BASE_URL` ke alamat MBG1. MBG3 mencari menu lewat
+  `GET /api/internal/menu-siklus` dengan `dapurId`, `tanggal`, dan
+  `status=DISETUJUI`. Untuk pencarian per sekolah, MBG3 menyertakan
+  `sekolahId`. Jika MBG1 menolak pencarian tanpa `sekolahId` dengan HTTP 400,
+  MBG3 mencari menu per sekolah aktif di dapur tersebut. Sertakan `jenjang`
+  (`SD`, `SMP`, atau `SMA_SMK`) di respons MBG1 untuk pemeriksaan kelompok sasaran.
+- Validasi menu mengikuti PBI-BE-DIS21 dan PBI-BE-DIS25 pada backlog A02.
+  Buat dan Salin Jadwal memerlukan menu disetujui di dapur dan tanggal tujuan.
+  Tambah dan Generate Alokasi mengisi `menuSiklusId`. Jika satu sekolah tidak
+  punya menu yang cocok, Generate Alokasi gagal seluruhnya. Salin Jadwal
+  memasukkan sekolah tersebut ke `dilewati`, dan Finalisasi mengecek ulang menu.
+  Jika MBG1 tidak tersedia, operasi tersebut mengembalikan HTTP 503 dan tidak
+  menyimpan perubahan. PDF V2 memuat aturan alokasi yang berbeda untuk kedua kasus.
+- Rekap penerima aktif dari MBG2 dipakai sebagai acuan kebutuhan porsi.
+  Pengguna bisa mengisi kebutuhan porsi sendiri. Sinkronisasi yang bertabrakan
+  mendapat HTTP 409. Jika sekolah menjadi `NONAKTIF`, transaksi sinkronisasi
+  juga membatalkan alokasi `DIJADWALKAN` pada jadwal `DRAF`.
+- Penugasan akun `OPERATOR_SEKOLAH` diatur di MBG2. MBG3 mencocokkan
+  klaim `sub` dengan `operatorSekolahId` hasil sinkronisasi. Operator bisa melihat
+  pengiriman dari semua sekolah yang ditugaskan kepadanya.
+- Riwayat status pengiriman baru memakai ID `RPGxxxx`. MBG1 memakai
+  `RSPxxxx` untuk Resep. Audit MBG3 tetap menampilkan ID lama yang sudah tersimpan.
 
 ## Tes dan coverage
 
+Backend MBG3 diuji dengan JUnit 5, Mockito, dan Spring MockMvc. Hasilnya
+**104 tes lulus**, dengan **99,87% line coverage** dan **83,56% branch coverage**
+di JaCoCo.
+
 ```powershell
-.\gradlew.bat jacocoTestReport
+.\gradlew.bat jacocoTestReport jacocoTestCoverageVerification
 ```
+
+Buka `build/reports/tests/test/index.html` untuk hasil tes dan
+`build/reports/jacoco/test/html/index.html` untuk coverage. CI mensyaratkan
+line coverage backend minimal 80%.
+
+### Unit testing
+
+| Tes | Skenario |
+| --- | --- |
+| [PorsiDistribusiTest](src/test/java/apap/ti/_6/simbg_2406426012_be/service/PorsiDistribusiTest.java) | Menghitung porsi dikirim, diterima, dan terbuang untuk berbagai status akhir. Mencakup daftar kosong dan pengiriman lama tanpa angka penerimaan. |
+| [DapurRequestDTOTest](src/test/java/apap/ti/_6/simbg_2406426012_be/dto/request/DapurRequestDTOTest.java) | Menolak nama dapur kosong dan menguji batas kapasitas. Nilai 100 ditolak dan 101 diterima. |
+| [KunciSekolahTest](src/test/java/apap/ti/_6/simbg_2406426012_be/service/KunciSekolahTest.java) | Menggunakan mock `JdbcTemplate` untuk memastikan konflik kunci PostgreSQL diterjemahkan menjadi konflik sinkronisasi dan galat koneksi tetap diteruskan. |
+
+```powershell
+.\gradlew.bat test --tests "*PorsiDistribusiTest" --tests "*DapurRequestDTOTest" --tests "*KunciSekolahTest"
+```
+
+### Security testing
+
+Unit test memeriksa validasi token dan API key. Tes MockMvc mengecek respons
+endpoint saat kredensial hilang, salah, atau aksesnya ditolak.
+
+| Pengujian | Skenario |
+| --- | --- |
+| Unit [AksesDistribusiTests](src/test/java/apap/ti/_6/simbg_2406426012_be/AksesDistribusiTests.java) | JWT rusak, ditandatangani dengan secret berbeda, memakai algoritme yang keliru, belum berlaku, atau kedaluwarsa ditolak. Tes juga memeriksa batas akses berdasarkan peran dan dapur. |
+| Unit [InternalApiKeyTest](src/test/java/apap/ti/_6/simbg_2406426012_be/config/InternalApiKeyTest.java) | API key yang tepat diterima. Key kosong atau berbeda ditolak. |
+| Integrasi [EndpointDistribusiKelompokTests](src/test/java/apap/ti/_6/simbg_2406426012_be/EndpointDistribusiKelompokTests.java#L536) | `GET /api/pengiriman` tanpa JWT menghasilkan 401. Operator hanya melihat pengiriman sekolah yang ditugaskan, mendapat 403 untuk detail di luar cakupannya, dan tidak menerima kode konfirmasi dalam respons. |
+| Integrasi [Simbg2406426012BeApplicationTests](src/test/java/apap/ti/_6/simbg_2406426012_be/Simbg2406426012BeApplicationTests.java#L64) | `GET /api/internal/dapur` tanpa API key atau dengan key yang salah menghasilkan 401. |
+
+```powershell
+.\gradlew.bat test --tests "*AksesDistribusiTests" --tests "*InternalApiKeyTest" --tests "*EndpointDistribusiKelompokTests.tokenOperatorMembatasiDaftarKonfirmasiDanTidakMembocorkanKode" --tests "*Simbg2406426012BeApplicationTests.daftarDapurInternalMenolakKeyKosongDanSalah"
+```
+
+## Load testing MBG3
+
+JMeter 5.6.3 menguji `GET /api/pengiriman` selama 30 detik per skenario,
+termasuk ramp-up 5 detik. Tiap pengguna menunggu 500 ms sebelum mengirim
+request berikutnya. Semua request memakai token Profile dan diperiksa
+apakah mendapat HTTP 200.
+
+Tes 1, 5, dan 10 pengguna memakai backend lokal `127.0.0.1:8083`. Tes 50
+pengguna memakai instance lokal terpisah dengan 31 pengiriman di PostgreSQL
+baca-saja dan log SQL dimatikan.
+
+| Pengguna bersamaan | Request | Rata-rata (ms) | p95 (ms) | Throughput (request/detik) | Error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 46 | 141,72 | 279,95 | 1,58 | 0% |
+| 5 | 214 | 153,36 | 233,25 | 7,27 | 0% |
+| 10 | 390 | 206,98 | 345,00 | 13,32 | 0% |
+| 50 | 1.993 | 185,67 | 306,00 | 68,25 | 0% |
+
+Semua 2.643 request mendapat HTTP 200. Dari 5 ke 10 pengguna, throughput naik
+dari 7,27 ke 13,32 request/detik dan p95 naik dari 233,25 ke 345 ms. Laporan
+HTML tes 50 pengguna tersimpan di bawah `build/load-testing/`.
+
+**Statistik JMeter 1 pengguna**
+
+![Tabel statistik JMeter untuk 1 pengguna](img/load-1.png)
+
+**Statistik JMeter 5 pengguna**
+
+![Tabel statistik JMeter untuk 5 pengguna](img/load-5.png)
+
+**Statistik JMeter 10 pengguna**
+
+![Tabel statistik JMeter untuk 10 pengguna](img/load-10.png)
+
+**Statistik JMeter 50 pengguna**
+
+![Tabel statistik JMeter untuk 50 pengguna](img/load-50.png)
+
+### Mengulang load test
+
+Jalankan MBG3 dengan data pengiriman uji, lalu ambil token Profile dari akun
+yang bisa membuka daftar pengiriman. Jalankan skrip berikut dari root repo di
+PowerShell. Isi `$jmeter` dengan lokasi `jmeter.bat` jika belum ada di PATH.
+Ubah `$userCounts` menjadi `@(50)` untuk mengetes 50 pengguna saja.
+Sesuaikan `$backendPort` dengan port MBG3. [Test plan JMeter](performance/mbg3-load.jmx)
+
+```powershell
+$jmeter = "jmeter.bat"
+$backendPort = 8083
+$userCounts = @(1, 5, 10, 50)
+
+$outputDir = Join-Path $env:TEMP ("mbg3-load-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+New-Item -ItemType Directory -Path $outputDir | Out-Null
+$authFile = Join-Path $outputDir "auth.properties"
+$tokenInput = Read-Host "Paste token akun uji tanpa awalan Bearer" -AsSecureString
+$token = [System.Net.NetworkCredential]::new("", $tokenInput).Password
+Set-Content -LiteralPath $authFile -Value "mbg3.token=$token" -Encoding ascii
+Remove-Variable token, tokenInput
+
+try {
+    foreach ($users in $userCounts) {
+        $reportDir = Join-Path $outputDir "report-$users"
+        & $jmeter -n -t .\performance\mbg3-load.jmx -q $authFile "-Jport=$backendPort" "-Jusers=$users" -Jloops=-1 -Jramp=5 -Jduration=30 -Jpause_ms=500 -l "$outputDir\$users-users.jtl" -j "$outputDir\$users-users.log" -e -o $reportDir
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "$reportDir\index.html")) {
+            throw "Laporan JMeter untuk skenario $users pengguna gagal dibuat."
+        }
+    }
+} finally {
+    Remove-Item -LiteralPath $authFile
+}
+
+Invoke-Item (Join-Path $reportDir "index.html")
+Write-Host "Semua laporan tersedia di $outputDir"
+```
+
+## Stress testing MBG3
+
+Beban JMeter dinaikkan bertahap pada `GET /api/pengiriman`, memakai 31
+pengiriman di PostgreSQL lokal baca-saja. Setiap tahap berjalan 20 detik
+dengan ramp-up 5 detik dan jeda 500 ms per pengguna. Saat p95 mencapai
+1.000 ms atau error rate mencapai 1%, beban diturunkan ke 10 pengguna
+selama 15 detik untuk mengecek pemulihan. [Test plan JMeter](performance/mbg3-load.jmx)
+
+| Pengguna bersamaan | Request | Rata-rata (ms) | p95 (ms) | Throughput (request/detik) | Error |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 50 | 1.158 | 242,16 | 616,25 | 59,40 | 0% |
+| 100 | 1.407 | 759,28 | 1.000,00 | 68,74 | 0% |
+| 10 (pemulihan) | 199 | 121,51 | 151,00 | 14,05 | 0% |
+
+Pada 100 pengguna, p95 mencapai ambang 1.000 ms. Setelah beban turun ke 10
+pengguna, p95 turun ke 151 ms. Semua 2.764 request mendapat HTTP 200.
+
+Laporan HTML, sampel JMeter, dan `stress-summary.json` tersimpan di bawah
+`build/stress-testing/`.
+
+## Profiling JVM MBG3
+
+Java Flight Recorder (JFR) merekam JVM saat 10 pengguna JMeter membuka
+`GET /api/pengiriman`. Tes berjalan di instance MBG3 lokal terpisah dengan
+31 pengiriman di PostgreSQL baca-saja dan log SQL dimatikan. Skenarionya
+berlangsung 30 detik, dengan ramp-up 5 detik dan jeda 500 ms per pengguna.
+Analisis memakai 29,3 detik yang tercatat di sampel JMeter untuk memisahkan
+aktivitas selama tes dari startup JVM.
+
+| Hasil selama pengujian | Nilai |
+| --- | ---: |
+| Respons HTTP 200 | 454 |
+| Error | 0% |
+| p95 | 132 ms |
+| Throughput | 15,49 request/detik |
+| Sampel eksekusi metode JVM | 447 |
+| Sampel eksekusi dengan `PengirimanServiceImpl.view` di call stack | 158 |
+| Event pembacaan socket PostgreSQL dengan `view` di call stack | 3.380 |
+
+Daftar pengiriman memanggil `PengirimanServiceImpl.view` untuk setiap baris.
+Di situ MBG3 mengambil riwayat satu per satu. Event socket di rekaman
+memperlihatkan aktivitas komunikasi dengan PostgreSQL. Untuk menguji perbaikan
+dengan query batch, hitung query SQL sebelum dan sesudah perubahan.
+[Kode daftar Pengiriman](src/main/java/apap/ti/_6/simbg_2406426012_be/service/PengirimanServiceImpl.java#L302)
+
+![Hasil analisis JFR dengan sampel eksekusi metode dan pembacaan socket PostgreSQL](img/profiling-analysis.png)
+
+*Ringkasan call stack JFR selama skenario JMeter 10 pengguna pada daftar Pengiriman.*
+
+File `mbg3-10-users.jfr`, `analysis.txt`, dan laporan JMeter tersimpan di bawah
+`build/profiling/`.
 
 ## Monitoring MBG3 di server deployment
 
-Prometheus mengambil metrik Spring Boot dari `backend:9091`. Grafana menyediakan dashboard
-**MBG3 Distribusi Porsi** untuk status scrape, request per detik, latensi p95, respons 4xx/5xx,
-heap JVM, dan CPU proses Java. Port metrik dan Prometheus hanya digunakan di jaringan Compose.
-Grafana tersedia sebagai viewer di loopback server melalui SSH. Overlay ini memakai jaringan
-default Compose. Jika layanan `backend` memakai jaringan khusus, hubungkan Prometheus ke
-jaringan yang sama agar nama `backend` dapat diakses.
+Prometheus mengambil metrik Spring Boot dari `backend:9091`. Dashboard Grafana
+menampilkan status scrape, uptime, heap, non-heap, thread, CPU proses Java,
+serta jumlah dan durasi jeda GC. [Buka MBG3 JVM Metrics](http://52.71.31.77:13003/d/mbg3-overview/mbg3-jvm-metrics)
+Prometheus dan port metrik diakses lewat jaringan Compose. Jika `backend`
+memakai jaringan khusus, masukkan Prometheus ke jaringan yang sama.
 
 1. Publikasikan image MBG3 yang memuat profil `monitoring` melalui pipeline. Salin
    `compose.monitoring.yml` dan direktori `monitoring/` ke `~/simbg3-deploy` di server.
-2. Di direktori tersebut, tambahkan `COMPOSE_FILE=docker-compose.yml:compose.monitoring.yml`
+2. Di direktori tersebut, tambahkan `COMPOSE_FILE=compose.yaml:compose.monitoring.yml`
    ke `.env` Compose. Gunakan nama file Compose utama yang sebenarnya jika berbeda.
    Pengaturan ini juga dibaca oleh skrip deploy ketika memanggil `docker compose`.
 3. Jalankan dari server:
@@ -86,18 +272,22 @@ jaringan yang sama agar nama `backend` dapat diakses.
    docker compose up -d backend prometheus grafana
    ```
 
-4. Buka tunnel dari komputer lokal dengan
+4. Jika akses lewat URL server terkendala jaringan, buka tunnel SSH dengan
    `ssh -N -L 127.0.0.1:13003:127.0.0.1:13003 ubuntu@HOST_MBG3`.
-   Buka `http://127.0.0.1:13003/d/mbg3-overview`. Jika port server diubah melalui
-   `MBG3_GRAFANA_PORT`, sesuaikan port tujuan tunnel.
-5. Pastikan panel **Status scrape MBG3** bernilai `1`. Gunakan aplikasi untuk membuka jadwal
-   dan pengiriman, lalu tunggu beberapa scrape. Panel HTTP menampilkan data setelah ada
-   request API. Simpan tangkapan layar dashboard beserta waktu dan skenario kinerja yang dijalankan
-   sebagai bukti monitoring deployment.
+   Buka [dashboard lewat tunnel](http://127.0.0.1:13003/d/mbg3-overview/mbg3-jvm-metrics).
+   Jika port server diubah melalui `MBG3_GRAFANA_PORT`, sesuaikan port tujuan tunnel.
+5. Cek bahwa **Status scrape MBG3** menampilkan **Online** dan panel heap, thread,
+   serta uptime sudah berisi data. Buka Jadwal atau Pengiriman di aplikasi untuk
+   melihat perubahan metrik. Panel jeda GC mulai terisi setelah JVM mencatat
+   jeda pertama.
+
+Untuk memperbarui dashboard pada instalasi yang sudah berjalan, salin
+`monitoring/grafana/dashboards/mbg3.json` ke jalur yang sama di server, lalu jalankan
+`docker compose restart grafana` dari direktori deployment.
 
 ## Format respons
 
-Respons API dibungkus dalam format berikut:
+Format respons API:
 
 ```json
 {
@@ -108,7 +298,7 @@ Respons API dibungkus dalam format berikut:
 }
 ```
 
-Jika terjadi kesalahan, `data` bernilai `null` dan `message` berisi keterangan kesalahan.
+Saat request gagal, `data` bernilai `null` dan `message` berisi penyebabnya.
 
 ## Daftar endpoint
 
@@ -119,7 +309,7 @@ Jika terjadi kesalahan, `data` bernilai `null` dan `message` berisi keterangan k
 | `GET` | `/api/home` | Ringkasan dashboard distribusi |
 | `GET` | `/api/dapur` | Daftar dapur |
 | `GET` | `/api/kurir` | Daftar kurir |
-| `GET` | `/api/internal/dapur` | Daftar dapur dengan header `X-API-KEY`; filter opsional `updatedSince` (ISO-8601 dengan offset) |
+| `GET` | `/api/internal/dapur` | Daftar dapur dengan header `X-API-KEY`. Filter opsional `updatedSince` memakai ISO-8601 dengan offset. |
 | `GET` | `/api/internal/dapur/{id}` | Detail dapur dengan header `X-API-KEY` |
 
 ### Sekolah
@@ -139,7 +329,7 @@ Jika terjadi kesalahan, `data` bernilai `null` dan `message` berisi keterangan k
 
 | Method | Endpoint | Keterangan |
 | --- | --- | --- |
-| `GET` | `/api/jadwal` | Daftar jadwal; filter opsional `status` dan `tanggal` (`YYYY-MM-DD`) |
+| `GET` | `/api/jadwal` | Daftar jadwal dengan filter opsional `status` dan `tanggal` (`YYYY-MM-DD`) |
 | `GET` | `/api/jadwal/{id}` | Detail jadwal beserta alokasi |
 | `POST` | `/api/jadwal/create` | Buat jadwal berstatus Draf |
 | `PUT` | `/api/jadwal/update` | Ubah total porsi pada jadwal Draf |
@@ -165,7 +355,7 @@ Jika terjadi kesalahan, `data` bernilai `null` dan `message` berisi keterangan k
 | `PUT` | `/api/pengiriman/gagal` | Tandai pengiriman dalam perjalanan sebagai gagal |
 | `GET` | `/api/pengiriman/statistik?period=BULANAN&year=2026` | Statistik bulanan atau kuartalan berdasarkan tanggal distribusi |
 
-Parameter `period` untuk statistik menerima `BULANAN` atau `KUARTAL`; `year` wajib diisi.
+Untuk statistik, isi `period` dengan `BULANAN` atau `KUARTAL` dan sertakan `year`.
 
 ### Konfirmasi penerimaan
 
